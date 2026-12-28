@@ -23,6 +23,7 @@ from eng_guardrails.core.close_story_helpers import (  # noqa: E402
     filter_ambient_worker_conv_ids,
 )
 from eng_guardrails.core.env import resolve_toolchain_env  # noqa: E402
+from eng_guardrails.core.guardrails_config import load_guardrails_config  # noqa: E402
 from eng_guardrails.core.tlr_generator_lib import (  # noqa: E402
     TlrInputs,
     TlrValidationError,
@@ -116,6 +117,7 @@ def build_tlr_from_args(args: argparse.Namespace) -> tuple[Path, str]:
         or plan_doc.frontmatter.get("title")
         or plan_path.stem.removesuffix("-plan")
     )
+    reports_dir = Path(load_guardrails_config(repo_root).closure.tlr_dir or DEFAULT_REPORTS_DIR)
     if args.out is not None:
         out_path = _resolve_path(repo_root, args.out)
     else:
@@ -125,12 +127,12 @@ def build_tlr_from_args(args: argparse.Namespace) -> tuple[Path, str]:
             title=title,
             plan_stem=plan_path.stem,
         )
-        out_path = repo_root / DEFAULT_REPORTS_DIR / fname
+        out_path = repo_root / reports_dir / fname
 
     exclude_paths: list[str] = []
     with contextlib.suppress(ValueError):
         exclude_paths.append(out_path.resolve().relative_to(repo_root).as_posix())
-    if args.sync_index or out_path.parent.resolve() == (repo_root / DEFAULT_REPORTS_DIR).resolve():
+    if args.sync_index or out_path.parent.resolve() == (repo_root / reports_dir).resolve():
         with contextlib.suppress(ValueError):
             exclude_paths.append(
                 (out_path.parent / "README.md").resolve().relative_to(repo_root).as_posix()

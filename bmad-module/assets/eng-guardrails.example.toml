@@ -1,5 +1,5 @@
 # Example repository config for `eng-guardrails`
-# Place at `.guardrails.toml` (or `_bmad/custom/eng-guardrails.toml`).
+# Place at `.guardrails.toml` at the repository root.
 # Loaded by `eng_guardrails.core.guardrails_config` as the configuration SSOT.
 
 stack = "python-ts"
@@ -25,3 +25,44 @@ barrel_hub_modules = [
 # Optional Tier-1 branch coverage domain overrides.
 # [tier1_domain_specs]
 # auth_iam = ["my_app/routers/auth.py", "my_app/permissions/rbac.py"]
+
+# Optional architecture & security review lens parameters (rendered into `_bmad/custom/`).
+# [architecture]
+# lens_id = "arch-review"
+# lens_name = "Architecture & Security Review (pro)"
+# doc_path = "docs/architecture/ARCHITECTURE.md"
+# dag_rule = "kernel <- core <- adapters <- api"
+# security_invariants = ["tenant/RBAC guards", "SSRF/LLM safety", "migration reversibility"]
+# rule_prefix = "R-CORE-*"
+# layer_docs = ["AGENTS.md"]
+
+# Optional declarative closure, report output, and post-report hooks.
+# [closure]
+# tlr_dir = "_bmad-output/tech-lead-reports"
+# tlr_index_file = ""
+# commit_tlr = false
+# generated_commit_files = []
+# ticket_root = "_bmad-output"
+#
+# [[closure.post_tlr_steps]]
+# name = "site:check"
+# command = ["{pnpm}", "site:check"]
+# required_path = "package.json"
+
+# Optional extra review lenses appended to rendered `_bmad/custom/bmad-review.toml`.
+# [[review.extra_lenses]]
+# code = "ui-alignment"
+# name = "UI Alignment Checklist (quick)"
+# applies_to = "code"
+# when = "Any UI or route diff during `quick` review."
+# checklist = ["Routes wired in shell", "Scroll containers use min-h-0 flex-1 overflow-y-auto"]
+
+# Optional CLI rendering prefix & declarative project skill stubs (for `eng-sync`).
+# [ide]
+# cli_prefix = ""
+#
+# [[ide.project_skills]]
+# name = "design-system-sync"
+# description = "Sync design system tokens and prototypes."
+# doc_path = "docs/design-system/workflow.md"
+# commands = ["pnpm ds:check"]

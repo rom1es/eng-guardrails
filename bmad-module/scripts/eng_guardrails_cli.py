@@ -52,13 +52,25 @@ def _resolve_eng_guardrails_src(repo_root: Path) -> Path | None:
     return candidate if (candidate / "eng_guardrails").is_dir() else None
 
 
+DEFAULT_UVX_SPEC = "git+https://github.com/rom1es/eng-guardrails@v0.2.0"
+
+CLI_ENTRYPOINTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "scout": ("eng-scout", ()),
+    "gate": ("eng-check", ("gate",)),
+    "lint-tests": ("eng-lint-tests", ()),
+    "budget": ("eng-check", ("budget",)),
+    "stage-diff": ("eng-check", ("stage-diff",)),
+    "generate-tlr": ("eng-tlr", ()),
+}
+
+
 def build_target_command(
     subcommand: str,
     passthrough: list[str],
     *,
     repo_root: Path,
 ) -> tuple[list[str], Path]:
-    """Resolve the target `eng_guardrails` module or host script command."""
+    """Resolve the target `eng_guardrails` module, PATH entrypoint, uvx, or host script."""
     target, prefix_args = SUBCOMMAND_MODULES[subcommand]
     py_bin = resolve_python_bin(repo_root)
     if target.endswith(".py"):
@@ -67,15 +79,25 @@ def build_target_command(
             raise FileNotFoundError(f"Guardrail script not found for '{subcommand}': {script_path}")
         return [str(py_bin), str(script_path), *prefix_args, *passthrough], script_path
     src_dir = _resolve_eng_guardrails_src(repo_root)
-    if src_dir is None:
-        import importlib.util
+    if src_dir is not None:
+        return [str(py_bin), "-m", target, *prefix_args, *passthrough], src_dir / "eng_guardrails"
+    import importlib.util
 
-        if importlib.util.find_spec("eng_guardrails.core") is None:
-            raise FileNotFoundError(
-                f"Guardrail package 'eng_guardrails' not found for '{subcommand}' in {repo_root}"
-            )
-    marker = (src_dir / "eng_guardrails") if src_dir else repo_root
-    return [str(py_bin), "-m", target, *prefix_args, *passthrough], marker
+    if importlib.util.find_spec("eng_guardrails.core") is not None:
+        return [str(py_bin), "-m", target, *prefix_args, *passthrough], repo_root
+    entry_info = CLI_ENTRYPOINTS.get(subcommand)
+    if entry_info is not None:
+        entry_bin, entry_prefix = entry_info
+        found = shutil.which(entry_bin)
+        if found:
+            return [found, *entry_prefix, *passthrough], Path(found)
+        uvx_bin = shutil.which("uvx")
+        if uvx_bin:
+            spec = os.environ.get("ENG_GUARDRAILS_SPEC", "").strip() or DEFAULT_UVX_SPEC
+            return [uvx_bin, "--from", spec, entry_bin, *entry_prefix, *passthrough], Path(uvx_bin)
+    raise FileNotFoundError(
+        f"Guardrail package 'eng_guardrails' not found for '{subcommand}' in {repo_root}"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

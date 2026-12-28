@@ -6,6 +6,46 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ArchitectureConfig as ArchitectureConfig,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ClosureConfig as ClosureConfig,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ExtraCheckSpec as ExtraCheckSpec,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    IdeConfig as IdeConfig,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ProjectSkillSpec as ProjectSkillSpec,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ReviewConfig as ReviewConfig,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    ReviewLensSpec as ReviewLensSpec,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_architecture_config as coerce_architecture_config,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_bool as coerce_bool,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_closure_config as coerce_closure_config,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_extra_checks as coerce_extra_checks,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_ide_config as coerce_ide_config,
+)
+from eng_guardrails.core.guardrails_workflow_schema import (
+    coerce_review_config as coerce_review_config,
+)
+
 DEFAULT_STACK = "generic"
 DEFAULT_DIFF_COVER_MIN = 80
 DEFAULT_TIER1_BRANCH_MIN = 80.0
@@ -16,17 +56,6 @@ DEFAULT_MAX_AGENTS_BYTES = 4096
 DEFAULT_MAX_ALWAYS_ON_BYTES = 20480
 DEFAULT_DIFF_EXCLUDES: tuple[str, ...] = ()
 DEFAULT_BARREL_HUB_MODULES: frozenset[str] = frozenset()
-
-
-@dataclass(frozen=True, slots=True)
-class ExtraCheckSpec:
-    """Declarative static or pre-merge extension check configured in `.guardrails.toml`."""
-
-    name: str
-    command: tuple[str, ...]
-    required_path: str | None = None
-    trigger_prefixes: tuple[str, ...] = ()
-    timeout_s: int = 120
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +139,10 @@ class GuardrailsConfig:
     extra_pre_merge_checks: tuple[ExtraCheckSpec, ...] = ()
     lint_tests: LintTestsConfig = field(default_factory=LintTestsConfig)
     finops: FinOpsBaselines = field(default_factory=FinOpsBaselines)
+    architecture: ArchitectureConfig = field(default_factory=ArchitectureConfig)
+    closure: ClosureConfig = field(default_factory=ClosureConfig)
+    review: ReviewConfig = field(default_factory=ReviewConfig)
+    ide: IdeConfig = field(default_factory=IdeConfig)
 
     @property
     def unit_test_budget_s(self) -> float:
@@ -199,31 +232,6 @@ def coerce_ts_package_filters(raw: Any) -> tuple[tuple[str, str], ...]:
                     pairs.append((p, n))
         return tuple(pairs)
     return ()
-
-
-def coerce_extra_checks(raw: Any) -> tuple[ExtraCheckSpec, ...]:
-    """Coerce `[[extra_static_checks]]` or `[[extra_pre_merge_checks]]` tables."""
-    if not isinstance(raw, (list, tuple)):
-        return ()
-    specs: list[ExtraCheckSpec] = []
-    for item in raw:
-        if not isinstance(item, Mapping):
-            continue
-        name = coerce_str(item.get("name"))
-        cmd = coerce_str_tuple(item.get("command"))
-        if not name or not cmd:
-            continue
-        req_raw = coerce_str(item.get("required_path"))
-        specs.append(
-            ExtraCheckSpec(
-                name=name,
-                command=cmd,
-                required_path=req_raw or None,
-                trigger_prefixes=coerce_str_tuple(item.get("trigger_prefixes")),
-                timeout_s=max(1, coerce_int(item.get("timeout_s"), 120)),
-            )
-        )
-    return tuple(specs)
 
 
 def coerce_lint_tests_config(raw: Any) -> LintTestsConfig:

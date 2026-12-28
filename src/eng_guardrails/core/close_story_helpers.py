@@ -29,9 +29,12 @@ def sync_tlr_readme_if_present(repo_root: Path) -> None:
     import subprocess
 
     from eng_guardrails.core.env import resolve_toolchain_env
+    from eng_guardrails.core.guardrails_config import load_guardrails_config
 
     tlr_script = repo_root / "scripts" / "generate_tlr_index.py"
-    tlr_dir = repo_root / "docs" / "implementation-artifacts" / "tech-lead-reports"
+    cfg = load_guardrails_config(repo_root)
+    tlr_rel = cfg.closure.tlr_dir or "docs/implementation-artifacts/tech-lead-reports"
+    tlr_dir = repo_root / tlr_rel
     if not tlr_script.is_file() or not tlr_dir.is_dir():
         return
     if not (any(tlr_dir.glob("*-tech-lead-report.md")) or (tlr_dir / "README.md").is_file()):
@@ -299,7 +302,7 @@ def build_close_story_parser(default_root: Path) -> argparse.ArgumentParser:
     """Build the CLI argument parser for `agent_check.py close-story`."""
     parser = argparse.ArgumentParser(
         prog="agent_check.py close-story",
-        description="Run deterministic story closure (`ruff-check` through `site:check`).",
+        description="Run deterministic story closure (`ruff-check` through post-TLR steps).",
     )
     parser.add_argument("--plan", type=Path, required=True, help="Path to `<leaf-stem>-plan.md`.")
     parser.add_argument("--story", default=None, help="Optional story ID for TLR & telemetry.")

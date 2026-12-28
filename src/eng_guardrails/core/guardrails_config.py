@@ -40,6 +40,12 @@ from eng_guardrails.core.guardrails_schema import (
     DEFAULT_TIER1_BRANCH_MIN as DEFAULT_TIER1_BRANCH_MIN,
 )
 from eng_guardrails.core.guardrails_schema import (
+    ArchitectureConfig as ArchitectureConfig,
+)
+from eng_guardrails.core.guardrails_schema import (
+    ClosureConfig as ClosureConfig,
+)
+from eng_guardrails.core.guardrails_schema import (
     ExtraCheckSpec as ExtraCheckSpec,
 )
 from eng_guardrails.core.guardrails_schema import (
@@ -49,15 +55,31 @@ from eng_guardrails.core.guardrails_schema import (
     GuardrailsConfig as GuardrailsConfig,
 )
 from eng_guardrails.core.guardrails_schema import (
+    IdeConfig as IdeConfig,
+)
+from eng_guardrails.core.guardrails_schema import (
     LintTestsConfig as LintTestsConfig,
 )
 from eng_guardrails.core.guardrails_schema import (
+    ProjectSkillSpec as ProjectSkillSpec,
+)
+from eng_guardrails.core.guardrails_schema import (
+    ReviewConfig as ReviewConfig,
+)
+from eng_guardrails.core.guardrails_schema import (
+    ReviewLensSpec as ReviewLensSpec,
+)
+from eng_guardrails.core.guardrails_schema import (
+    coerce_architecture_config,
+    coerce_closure_config,
     coerce_domain_specs,
     coerce_extra_checks,
     coerce_finops_baselines,
     coerce_float,
+    coerce_ide_config,
     coerce_int,
     coerce_lint_tests_config,
+    coerce_review_config,
     coerce_str,
     coerce_str_dict,
     coerce_str_frozenset,
@@ -66,7 +88,19 @@ from eng_guardrails.core.guardrails_schema import (
 )
 
 _GLOB_CHARS = ("*", "?", "[")
-_DEEP_MERGE_SECTIONS = frozenset({"workspace", "env", "impact", "lint_tests", "finops"})
+_DEEP_MERGE_SECTIONS = frozenset(
+    {
+        "workspace",
+        "env",
+        "impact",
+        "lint_tests",
+        "finops",
+        "architecture",
+        "closure",
+        "review",
+        "ide",
+    }
+)
 
 
 def _normalize_layer_keys(layer: Mapping[str, Any]) -> dict[str, Any]:
@@ -202,6 +236,10 @@ def load_guardrails_config(repo_root: Path, *, config_path: Path | None = None) 
         extra_pre_merge_checks=coerce_extra_checks(raw.get("extra_pre_merge_checks")),
         lint_tests=coerce_lint_tests_config(raw.get("lint_tests")),
         finops=coerce_finops_baselines(raw.get("finops")),
+        architecture=coerce_architecture_config(raw.get("architecture")),
+        closure=coerce_closure_config(raw.get("closure")),
+        review=coerce_review_config(raw.get("review")),
+        ide=coerce_ide_config(raw.get("ide")),
     )
 
 

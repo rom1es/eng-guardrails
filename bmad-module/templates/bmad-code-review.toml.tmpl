@@ -1,0 +1,12 @@
+# bmad-code-review workflow customization (standalone, epic batch & PR audits; shared lenses/routing in rules.toml)
+
+[workflow]
+review = "thorough"
+interactive = false
+fixes = "handoff"
+
+[[workflow.thorough_lenses]]
+id = "intent-alignment"
+name = "Intent Alignment Auditor (flash)"
+when = "an intent is available: the ticket's Requirements, the plan's intent section, or the user's or conversation's own words on what the change is for"
+instruction = {intent_alignment_instruction_toml}

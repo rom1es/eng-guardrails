@@ -1,0 +1,60 @@
+# Engineering Agent Governance — Single Source of Truth (SSOT)
+
+Canonical parameter authority for quality targets, model routing, review cadence, retry tracking, and session lifecycle. Generated locally from `.guardrails.toml` by `eng-sync`.
+
+## 1. Quality & Verification Targets
+
+| Metric / Guard | Canonical Target | Hard Rules |
+| :--- | :--- | :--- |
+| Executable `diff-cover` | `>= {diff_cover_min}%` | Never combine `pytest --cov` with `testcontainers`; use `coverage run --parallel-mode --branch` + `combine` + `xml` + `diff-cover`. |
+| Tier-1 Branch Coverage | `>= {tier1_branch_min}%` | Enforced on configured `[tier1_domain_specs]` risk domains. |
+| Unit Budget & Mocks | `<= {unit_test_budget_s} s` cap; `<= {max_mocks_per_test}` mocks | Socket/DB-hermetic fast suite; avoid repeated app factory boots per test. |
+| Anti-Padding & Matrix Reuse | `0` violations (`eng-lint-tests`) | Extend canonical domain matrices first; no empty, mock-only, or coverage-padding tests. |
+| Story Scope Ceiling | `<= {max_story_files}` files | Partition larger changes into sequential waves (`<= 6` files/lot). |
+
+## 2. Model Routing & Turn Ceilings
+
+| Role / Agent | Tier & Mode | Ceiling | Scope Boundary |
+| :--- | :--- | :--- | :--- |
+| Parent Orchestrator | Coordinator | `<= {coordinator_turns_cap}` turns | Rotate to fresh conversation at `> {coordinator_turns_cap}` turns; zero direct edits under source/test roots or debug loops. |
+| `bmad-dev-worker` | `flash` (edit) | `<= 50` turns (`<= {root_peak_hard_cap}` tokens / `<= {exec_turns_hard_cap}` turns hard cap), `<= 12` files/lot | Implements assigned lot & scoped `### AD-17 Test Delta` only; runs `{cli_check} fmt-fix`, `fmt-check`, `impact`, and targeted tests before return; no `{cli_mutmut}`. |
+| `bmad-architect-worker` | `pro` (docs-only) | `<= 20` turns | Docs-only diagnosis; zero source/test edits and zero `run_command`. |
+| `bmad-scout` | `flash` (read-only) | `<= 10` tool calls / turns | Hard precondition `{cli_check} phase0 --story <story_path>` synchronously; dispatched only if call-graph ambiguity remains. |
+| `bmad-fixer-worker` | `flash` (stateless edit) | `1` focused attempt / call | Sequential, gated by parent `{cli_check} fixer-guard --story <id> --check`; no `{cli_mutmut}`. |
+
+## 3. Review Cadence & Deterministic Gates
+
+- **Default `flash`-only review:** Default per-story reviews to `flash` (`edge-case-hunter` + `verification-gap` or `quick`, `deep <= {deep_share_cap_pct}%`). Restrict `{arch_lens_id}` (`pro` / `deep 3.0x`) strictly to (a) Tier-1 / auth / ACL / crypto, (b) cross-package contract / DB schema / security / architecture-spine changes, or (c) final end-of-epic cumulative audit.
+- **Workspace-Local Diff Staging:** Stage `{diff_file}` and `diff-<short_sha>-signatures.md` under `.agent_check/tmp/` via `{cli_check} stage-diff --base <baseline_revision>`.
+- **Deterministic Zero-Trust Gate:** `{cli_check} gate --profile <post-worker|post-fixer|pre-merge>` (optional `--auto-format`) produces `.agent_check/gate_verdict.json`. Pass a 1-line verdict to non-blind lenses (`quick`, `{arch_lens_id}`, `verification-gap`); omit from blind `edge-case-hunter`.
+
+| Review Lens | Tier | Turn Ceiling | Scope |
+| :--- | :--- | :--- | :--- |
+| `{arch_lens_id}` | `pro` (sole `pro` lens) | `<= 12` turns, `<= 15` `read_file` calls | Architecture, security, migration & delete safety on `{diff_file}` + signatures. |
+| `edge-case-hunter` | `flash` | `<= 20` turns | Behavioral edge cases against staged filtered diff. |
+| `verification-gap` | `flash` | `<= 20` turns | Semantic AC-to-test gaps against staged filtered diff. |
+| `quick` | `flash` | `<= 15` turns | Unmet ACs, rule violations, and concrete bugs. |
+| `intent-alignment` | `flash` | `<= 15` turns | Verbatim-intent vs. diff surface alignment (`bmad-code-review` only). |
+
+## 4. Retry Tracking & Escalation (`R-ROUTE-03`)
+
+- **Deterministic Retry Guard:** Parent runs `{cli_check} fixer-guard --story <id> --check` (`--record-dispatch`, `--record-outcome --success|--failure`; `exit 2` -> immediate operator `HALT`) tracking `max_consecutive_failures = 2` and `max_fixer_calls_per_story = 3`.
+- **Stateless Fixer Only:** Never re-engage `bmad-dev-worker` for review fixes or gate repairs; launch a fresh stateless `bmad-fixer-worker` (`flash`, 1 attempt/call).
+- **Escalation:** Design/contract ambiguity -> `bmad-architect-worker` (`pro`, docs-only). Code/runtime/env blockers -> human/parent with 3-point diagnostic.
+
+## 5. KV-Cache Phase-Boundary Rotation (`Q-08` / `Q-08b`)
+
+- **Checkpoint 1 (`Approve and stop`):** Finalize intent, scout pack, and plan before stopping so execution resumes in a fresh conversation.
+- **2-Session Execution Split:** Exec-A (implementation + `gate --profile post-worker`) and Exec-B (fresh session for `stage-diff`, review lenses, triage, and `close-story`). Soft rotation at `> 100k` tokens or `> {coordinator_turns_cap}` turns; hard ceiling `{root_peak_hard_cap}` tokens or `{exec_turns_hard_cap}` turns.
+- **Post-Close Git Isolation (`Q-08b`):** Do not run post-close `git commit`/`merge`/cleanup in a finished Exec thread `> 200k` tokens or idle `> 5 min`.
+- **Async Task-Wakeup Guard:** Omit short `NotificationTimeoutSeconds` or set `>= 600` s on `close-story` when context `> 150k` tokens.
+
+## 6. Read & Edit Waste Discipline
+
+- **[R-READ-05]** Exec Coordinator reads only plan, intent, and gate/verdict summaries after Checkpoint 1.
+- **[R-READ-06]** Review lenses anchor strictly on `.agent_check/tmp/diff-<sha>.diff` hunks and targeted line ranges.
+- **[R-EDIT-01]** Batch multiple edits per file into one `edit_file(Edits=[...])` call; skip confirmatory post-edit `read_file` calls.
+- **[R-READ-07]** Strict non-overlapping pagination (`StartLine = prev_EndLine + 1`).
+- **[R-READ-08]** Search with `{cli_search}` before reading files `> 150` lines.
+- **[R-READ-09]** Read `.agent_check/gate_verdict.json` at most once per gate execution.
+- **Architecture Config:** {arch_summary}

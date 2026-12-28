@@ -78,8 +78,11 @@ def load_pyproject_pythonpath(repo_root: Path) -> list[Path]:
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     tool_tbl = data.get("tool", {})
     pytest_paths = tool_tbl.get("pytest", {}).get("ini_options", {}).get("pythonpath", [])
+    setuptools_pkgs = tool_tbl.get("setuptools", {}).get("packages", {})
     setuptools_where = (
-        tool_tbl.get("setuptools", {}).get("packages", {}).get("find", {}).get("where", [])
+        setuptools_pkgs.get("find", {}).get("where", [])
+        if isinstance(setuptools_pkgs, dict)
+        else []
     )
     uv_members = tool_tbl.get("uv", {}).get("workspace", {}).get("members", [])
 

@@ -1,0 +1,15 @@
+# bmad-build-auto workflow customization (unattended tiered orchestration; shared handoff/lenses in rules.toml)
+
+[workflow]
+route = "full"
+review = "quick"
+
+persistent_facts = [
+  "Unattended Q-08 Wave-Boundary Stop: Partition multi-lot stories (`> 3` lots or `> 25` files) into sequential waves (`<= 6` files/lot) with a clean wave-boundary stop after `{cli_check} gate --profile post-worker --story-id <story_id>` passes so the next wave resumes in a fresh session.",
+  "Q-08 2-Session Execution Split: In Native Plan-Execute (unless delegating to `bmad-dev-worker`), split execution into Exec-A (implementation + `{cli_check} gate --profile post-worker --story-id <story_id>` -> clean stop) and Exec-B (fresh session for `stage-diff`, tiered review lenses, triage, and `{cli_check} close-story`). Soft rotation trigger: rotate proactively before `close-story` / Exec-B at `> 100k` tokens or `> {coordinator_turns_cap}` turns, handing off only `{plan_file}` and `.agent_check/gate_verdict.json`; hard rotation ceiling: {root_peak_hard_cap} tokens or {exec_turns_hard_cap} turns.",
+  "Q-08b Post-Close Git Isolation: Forbid post-close `git commit`, `git merge`, ticket housekeeping, or worktree cleanup in any finished Exec thread > 200k tokens or idle > 5 min; mandate a fresh single-model session (<= 0.35M WtU) with concise operational responses (<= 8 lines).",
+  "Hard fixer-guard HALT: Run `{cli_check} fixer-guard --story <id> --check` before every `bmad-fixer-worker` dispatch; on `exit 2` (`HALT_OPERATOR_REQUIRED`), emit `status: blocked` immediately without launching a fixer.",
+  "Epic run_workflow Hardening (`_bmad/custom/playbooks/epic-run-workflow-template.md`): Zero `&&` chains, use `{cli_search}` instead of raw `grep`/`rg`, run `gate --profile post-worker` / `static` before `close-story`, cap `quick` review subagents at `<= 15-20` turns anchored on `.agent_check/tmp/diff-*.diff`, hand off `close-story` + Step 9 (`9a`-`9d` separate git commands) to a fresh closure worker at `> 100k-120k` tokens or `> 40-45` turns passing only `{plan_file}` and `.agent_check/gate_verdict.json`, and delegate any fail-fast hotfix to a fresh `quick` worker instead of editing inside a paused orchestrator thread (`Q-08` / `Q-08b`).",
+]
+
+on_complete = {on_complete_auto_toml}

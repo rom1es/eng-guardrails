@@ -45,3 +45,24 @@ def eng_tlr(argv: list[str] | None = None) -> int:
     from eng_guardrails.core.generate_story_tlr import main
 
     return int(main(argv if argv is not None else sys.argv[1:]))
+
+
+def eng_mutmut(argv: list[str] | None = None) -> int:
+    """Entrypoint for `eng-mutmut`."""
+    from eng_guardrails.stacks.python.mutmut_gate import main
+
+    return int(main(argv if argv is not None else sys.argv[1:]))
+
+
+def eng_export_context(argv: list[str] | None = None) -> int:
+    """Entrypoint for `eng-export-context`."""
+    from eng_guardrails.core.export_commit_context import main
+
+    return int(main(argv if argv is not None else sys.argv[1:]))
+
+
+def eng_sync(argv: list[str] | None = None) -> int:
+    """Entrypoint for `eng-sync`."""
+    from eng_guardrails.core.ide_sync import main
+
+    return int(main(argv if argv is not None else sys.argv[1:]))

@@ -1,0 +1,17 @@
+# bmad-build workflow customization (tiered orchestration; shared handoff/lenses in rules.toml)
+
+[workflow]
+route = "full"
+review = "quick"
+open_plan = ""
+
+persistent_facts = [
+  "Q-08 Checkpoint 1 Rotation & Warm Cache: On any route=\"full\" or multi-lot story (planning context W_plan > 3k tokens; Plan -> Execute resets cache to 0%), finalize `.agent_check/story_intent.md`, `.agent_check/tmp/scout_pack-<story_id>.md`, and `{plan_file}` BEFORE the Checkpoint 1 stop and explicitly recommend \"Approve and stop\" (NOT \"Approve and continue\") at Checkpoint 1 so execution resumes in a fresh conversation without carrying planning history across the Plan -> Execute model switch. Do NOT rotate mid-execution for stories <= 25 turns (hard coordinator ceiling <= {coordinator_turns_cap} turns).",
+  "Q-08 2-Session Execution Split: In Native Plan-Execute (unless delegating to `bmad-dev-worker`), split execution into Exec-A (implementation + `{cli_check} gate --profile post-worker --story-id <story_id>` -> clean stop) and Exec-B (fresh session for `stage-diff`, tiered review lenses, triage, and `{cli_check} close-story`). Soft rotation trigger: rotate proactively before `close-story` / Exec-B at `> 100k` tokens or `> {coordinator_turns_cap}` turns, handing off only `{plan_file}` and `.agent_check/gate_verdict.json`; hard rotation ceiling: {root_peak_hard_cap} tokens or {exec_turns_hard_cap} turns.",
+  "Q-08b Post-Close Git Isolation: Forbid post-close `git commit`, `git merge`, ticket housekeeping, or worktree cleanup in any finished Exec thread > 200k tokens or idle > 5 min; mandate a fresh single-model session (<= 0.35M WtU) with concise operational responses (<= 8 lines).",
+  "KV-Cache & Tool Hygiene: Ban post-`exit_plan_mode` short-command backgrounding and serial raw test loops; zero `&&` chains and zero confirmatory post-edit `read_file` calls; run `{cli_check} impact --files ...` and `{cli_check} fmt-fix <files>` instead of looping on `fmt-check`; never set short NotificationTimeoutSeconds (< 600s) on `close-story` when context > 150k tokens.",
+  "Tiered Review Discipline: Default per-story `bmad-build` review to `flash`-only (`edge-case-hunter` + `verification-gap` or `quick`, `deep <= {deep_share_cap_pct}%`); restrict `{arch_lens_id}` (`pro` / `deep 3.0x`) strictly to (a) Tier-1 / auth / ACL / crypto, (b) cross-package contract/schema (DB), security, or architecture-spine changes, or (c) final end-of-epic cumulative audit; cap `{arch_lens_id}` at <= 12 turns and <= 15 `read_file` calls anchored on `{diff_file}` + `diff-<short_sha>-signatures.md` (if present).",
+  "Lean Planning: Run turn-1 `{cli_check} phase0 --story <story_path>` + `scout_pack` reuse, keep planning context < {plan_peak_target} tokens, and batch all plan writes (`story_intent.md`, `*-plan.md`, `preflight`) into one `exit_plan_mode` handoff.",
+]
+
+on_complete = {on_complete_toml}

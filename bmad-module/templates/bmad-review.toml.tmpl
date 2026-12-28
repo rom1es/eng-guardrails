@@ -1,0 +1,25 @@
+# bmad-review workflow customization (general lens review)
+
+[workflow]
+
+[[workflow.lenses]]
+code = "adversarial"
+name = "Adversarial"
+applies_to = "any"
+when = "always"
+instruction = ""
+
+[[workflow.lenses]]
+code = "edge-case-hunter"
+name = "Edge-Case Hunter (flash)"
+applies_to = "any"
+when = "Content with behavior to trace: code, diffs, and the tickets, plans, and requirements that define behavior. Skip for prose documents with no behavioral surface."
+instruction = {review_edge_case_toml}
+
+[[workflow.lenses]]
+code = "verification-gap"
+name = "Verification Gap (flash)"
+applies_to = "code"
+when = "Reviewed inside a repo where tests can be searched and read."
+instruction = {review_verification_gap_toml}
+{extra_lenses_toml}

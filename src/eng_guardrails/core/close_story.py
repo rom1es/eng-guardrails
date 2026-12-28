@@ -27,6 +27,7 @@ from eng_guardrails.core.close_story_helpers import (
     validate_frontmatter_conv_ids,
 )
 from eng_guardrails.core.env import ToolchainEnv, resolve_repo_root, resolve_toolchain_env
+from eng_guardrails.core.guardrails_config import expand_check_command, load_guardrails_config
 from eng_guardrails.core.output import format_skip_line
 from eng_guardrails.core.receipts import (
     compute_code_digest,
@@ -39,7 +40,8 @@ from eng_guardrails.core.tlr_generator_lib.parsers import parse_plan_document, s
 
 _REPO_ROOT = resolve_repo_root()
 ALLOWED_CLOSURE_STATUSES: frozenset[str] = frozenset({"built", "done"})
-CLOSE_STORY_TOTAL_STEPS: int = 11
+CLOSE_STORY_BASE_STEPS: int = 8
+CLOSE_STORY_TOTAL_STEPS: int = CLOSE_STORY_BASE_STEPS
 DEFAULT_STEP_TIMEOUT_S: float = 600.0
 STEP_TIMEOUTS_S: dict[str, float] = {
     "full": 1800.0,
@@ -153,10 +155,12 @@ def build_close_story_steps(
     frontmatter: dict[str, Any] | None = None,
     no_skip: bool = False,
 ) -> list[tuple[str, list[str]]]:
-    """Construct the ordered 11-step fail-fast closure sequence."""
+    """Construct the ordered deterministic closure sequence (8 base + declarative hooks)."""
     py = str(env_info.python_bin)
     pnpm = env_info.pnpm_bin
+    node = env_info.node_bin
     root = env_info.repo_root
+    cfg = load_guardrails_config(root)
     fm = frontmatter or {}
     explicit_story = sanitize_story_slug(story)
     token_story = (
@@ -213,11 +217,12 @@ def build_close_story_steps(
         ("pre-merge", step6_cmd),
         ("token-report", token_cmd),
         ("generate-tlr", tlr_cmd),
-        ("site:sync", [pnpm, "site:sync"]),
     ]
-    if (root / "scripts" / "check_implementation_docs.py").is_file():
-        steps.append(("check_docs", [py, "scripts/check_implementation_docs.py"]))
-    steps.append(("site:check", [pnpm, "site:check"]))
+    for spec in cfg.closure.post_tlr_steps:
+        if spec.required_path and not (root / spec.required_path).exists():
+            continue
+        cmd = expand_check_command(spec.command, python_bin=py, pnpm_bin=pnpm, node_bin=node)
+        steps.append((spec.name, cmd))
     return steps
 
 
@@ -236,9 +241,11 @@ def run_close_story(
     env_info: ToolchainEnv | None = None,
     runner: CloseRunnerFn | None = None,
 ) -> CloseStoryResult:
-    """Validate closure preconditions and execute steps 1–11 sequentially (fail-fast)."""
+    """Validate closure preconditions and execute configured steps sequentially (fail-fast)."""
     resolved_root = repo_root.resolve()
     resolved_plan = plan_path if plan_path.is_absolute() else (resolved_root / plan_path)
+    cfg = load_guardrails_config(resolved_root)
+    expected_total = CLOSE_STORY_BASE_STEPS + len(cfg.closure.post_tlr_steps)
     try:
         resolved_tdir = resolve_close_transcripts_dir(transcripts_dir)
         tdir_path = Path(resolved_tdir).expanduser() if resolved_tdir is not None else None
@@ -261,7 +268,7 @@ def run_close_story(
         return CloseStoryResult(
             passed=False,
             steps_executed=0,
-            total_steps=CLOSE_STORY_TOTAL_STEPS,
+            total_steps=expected_total,
             failed_step="preconditions",
             returncode=1,
             message=str(exc),
@@ -280,10 +287,9 @@ def run_close_story(
         frontmatter=fm,
         no_skip=no_skip,
     )
-    if not (resolved_root / "scripts" / "check_implementation_docs.py").is_file():
-        print(
-            "WARN [close-story]: scripts/check_implementation_docs.py absent; skipping check_docs"
-        )
+    for spec in cfg.closure.post_tlr_steps:
+        if spec.required_path and not (resolved_root / spec.required_path).exists():
+            print(f"WARN [close-story]: {spec.required_path} absent; skipping {spec.name}")
     sub_env = active_env.subprocess_env()
     if resolved_tdir is not None:
         sub_env["ENG_GUARDRAILS_TRANSCRIPTS_DIR"] = resolved_tdir
@@ -336,12 +342,12 @@ def run_close_story(
                     1,
                     "missing or empty .agent_check/coverage.xml after full --no-skip",
                 )
-        if step_name == "check_docs":
-            _sync_tlr_readme_if_present(resolved_root)
         executed_count += 1
         res = _exec(cmd, step_name)
         if step_name == "full" and "--no-skip" in cmd:
             full_ran_no_skip = True
+        if step_name == "generate-tlr" and res.returncode == 0:
+            _sync_tlr_readme_if_present(resolved_root)
         if res.returncode != 0:
             return CloseStoryResult(
                 False,

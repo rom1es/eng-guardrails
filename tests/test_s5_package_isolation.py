@@ -78,8 +78,18 @@ def test_core_loads_without_stack_adapters_in_fresh_python() -> None:
 
 
 def test_console_entrypoints_exist_and_are_callable() -> None:
-    """All 6 console entrypoints exist on `eng_guardrails.cli` and expose callable hooks."""
-    for attr in ("eng_check", "eng_search", "eng_scout", "eng_finops", "eng_lint_tests", "eng_tlr"):
+    """All 9 console entrypoints exist on `eng_guardrails.cli` and expose callable hooks."""
+    for attr in (
+        "eng_check",
+        "eng_search",
+        "eng_scout",
+        "eng_finops",
+        "eng_lint_tests",
+        "eng_tlr",
+        "eng_mutmut",
+        "eng_export_context",
+        "eng_sync",
+    ):
         assert callable(getattr(cli, attr))
 
 

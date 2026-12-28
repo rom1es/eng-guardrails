@@ -42,7 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="agent_check.py",
         description=(
             "Token-first staged check runner "
-            "(static|impact|full|all|fuzz|budget|gate|e2e-shards|preflight|phase0|fmt-check|fmt-fix|run|search|stage-diff|fixer-guard|close-story)."
+            "(static|impact|full|all|fuzz|budget|gate|e2e-shards|preflight|phase0|fmt-check|fmt-fix|run|search|stage-diff|fixer-guard|close-story|sync-ide)."
         ),
     )
     parser.add_argument(
@@ -246,6 +246,14 @@ def _dispatch_subcommand(argv: list[str]) -> int | None:
         has_help = any(arg in {"-h", "--help"} for arg in rest)
         ff_argv = rest if (has_root or has_help) else ["--root", str(_REPO_ROOT), *rest]
         return fmt_fix_main(ff_argv)
+    if argv[0] == "sync-ide":
+        from eng_guardrails.core.ide_sync import main as ide_sync_main
+
+        rest = argv[1:]
+        has_root = any(arg == "--root" or arg.startswith("--root=") for arg in rest)
+        has_help = any(arg in {"-h", "--help"} for arg in rest)
+        si_argv = rest if (has_root or has_help) else ["--root", str(_REPO_ROOT), *rest]
+        return ide_sync_main(si_argv)
     return None
 
 

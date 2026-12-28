@@ -43,12 +43,16 @@ def _resolve_ticket_info(
     runner: RunnerFn,
     sub_env: dict[str, str],
 ) -> dict[str, Any]:
-    tickets_py = root / "_bmad" / "method" / "scripts" / "tickets.py"
+    ticket_candidates = (
+        root / "_bmad" / "method" / "scripts" / "tickets.py",
+        root / ".agents" / "skills" / "bmod-method" / "scripts" / "tickets.py",
+    )
+    tickets_py = next((p for p in ticket_candidates if p.is_file()), None)
     container = story_path.parents[1] if story_path.parent.name == "tickets" else story_path.parent
     has_store = (container / "tickets.toml").is_file() or (
         container / "tickets" / "tickets.toml"
     ).is_file()
-    if not tickets_py.is_file() or not has_store:
+    if tickets_py is None or not has_store:
         return {"status": "skipped", "reason": "no tickets.py or tickets.toml container"}
     ref = str(fm.get("id") or fm.get("ticket") or "").strip() or story_path.stem
     try:

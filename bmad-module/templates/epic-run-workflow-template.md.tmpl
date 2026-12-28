@@ -1,0 +1,43 @@
+# Epic `run_workflow` Orchestration Template
+
+Canonical template for multi-item epic execution via `run_workflow`. Never edit upstream `.agents/skills/bmad-*` or `.agents/skills/bmod-*` files (`INV-4`); overrides live in `_bmad/custom/`.
+
+## Mandatory Hardening Rules
+
+1. **Fresh Closure Worker Handoff (`100k-120k` tokens or `40-45` turns) & Retry Cap:** Implementation workers stop deterministically after `gate --profile post-worker --auto-format` + `stage-diff` + `quick` review pass, set `needs_closure_handoff: true`, and hand off to a fresh **Closure Worker** receiving only `{plan_file}` and `.agent_check/gate_verdict.json` (plus item ID, domain, baseline SHA). Run `{cli_check} close-story` (omitting short `NotificationTimeoutSeconds` or setting `>= 600`; **hard cap `<= 2` `close-story` attempts** — never escalate `ENG_GUARDRAILS_BUDGET_MAX_UNIT_TEST_S`) and Step 9 (`9a`-`9d` as four separate `run_command` calls, never `&&`, never `git push`).
+2. **Explicit Tool Hygiene:** Zero `&&` chains in `run_command`; use `{cli_search}` instead of raw `grep`/`rg`; run `{cli_check} gate --profile post-worker --auto-format --story-id <id>` / `{cli_check} static` before `close-story`.
+3. **Capped `quick` Review Subagent (`<= 15-20` turns):** Stage the diff via `{cli_check} stage-diff --base <baseline_sha>` and invoke `TypeName="research"`, `Model="flash"` capped at `<= 15-20` turns, anchored strictly on `.agent_check/tmp/diff-*.diff` (inspection-only; no test/lint execution or full-file re-reads; zero `&&` chains; verify paths and line bounds before calling `read_file`).
+4. **Fail-Fast Hotfix Delegation (`Q-08` / `Q-08b`):** Never edit source or test files directly inside a paused orchestrator thread. Delegate any fail-fast hotfix to a fresh `quick` worker (`model="flash"`, `workspace="inherit"`).
+5. **Item-Scoped Telemetry Attribution:** Record only item-scoped worker/planner/closure UUIDs in `plan_conv_id`, `exec_conv_ids`, and `close-story --conv` — rotated closure workers append their own UUID to `exec_conv_ids`. **Never** pass the shared epic orchestrator UUID into per-item `close-story` calls (attributed once at epic level via `{cli_finops} --conv <orchestrator_uuid>`).
+6. **In-Workflow Epic-Done Bookkeeping:** Mark `epic-*.md` `status: done`, commit cleanly, and verify `git status --porcelain` inside the `run_workflow` script itself so the parent orchestrator stays thin (`<= {plan_peak_target}` context).
+7. **Post-`run_workflow` Wrap-Up & `close-story` Hygiene:** NEVER call `enter_plan_mode` during post-`run_workflow` wrap-up. NEVER run `close-story --help`; invoke `{cli_check} close-story --plan <path> --story <id> --domain <domain> --base-rev <baseline_sha> --conv <item_scoped_uuids>` directly after verifying pre-close hygiene.
+
+## Parameterized `run_workflow` Skeleton
+
+```python
+EPIC_DIR = "{ticket_root}/<epic-slug>"
+EPIC_MD = f"{EPIC_DIR}/<epic-slug>.md"
+ITEM_ORDER = ["item-1", "item-2"]
+DOMAIN = "feature"
+CLOSURE_TOKEN_THRESHOLD = 100_000
+
+
+def build_item_prompt(item_id: str, ticket_path: str, plan_path: str) -> str:
+    return f"""Implement {item_id} on the active branch (`workspace="inherit"`).
+- Zero `&&` chains; use `{cli_search}` instead of raw `grep`/`rg`.
+- Run `{cli_check} gate --profile post-worker --auto-format --story-id {item_id}` and `{cli_check} stage-diff --base <baseline_sha>`.
+- Run one capped `quick` flash review (`<= 15-20` turns anchored on `.agent_check/tmp/diff-*.diff`).
+- If context >= 100k tokens or >= 40 turns, stop cleanly and return `needs_closure_handoff: true`.
+- Otherwise run `{cli_check} close-story --plan {plan_path} --story {item_id} --domain {DOMAIN} --base-rev <baseline_sha> --conv <item_scoped_uuids>` (max 1x here; omit short `NotificationTimeoutSeconds` or set >= 600) and Step 9 (`9a`-`9d` separate git commands; never `git push`).
+"""
+
+
+def build_closure_prompt(item_id: str, plan_file: str, domain: str, baseline_sha: str) -> str:
+    return f"""Closure worker for {item_id} (`Q-08` / `Q-08b` fresh context).
+Inputs: `{plan_file}`, `.agent_check/gate_verdict.json`, baseline `{baseline_sha}`.
+1. Verify pre-close hygiene and append this worker's UUID to `exec_conv_ids` (never the shared orchestrator UUID).
+2. Run `{cli_check} close-story --plan {plan_file} --story {item_id} --domain {domain} --base-rev {baseline_sha} --conv <item_scoped_uuids>` (hard cap <= 2 attempts; never escalate `ENG_GUARDRAILS_BUDGET_MAX_UNIT_TEST_S`).
+3. Step 9 (`9a`-`9d` separate git commands; never `&&`, never `git push`).
+{step9_summary}
+"""
+```

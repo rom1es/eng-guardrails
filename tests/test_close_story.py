@@ -45,6 +45,19 @@ def _seed_close_repo(
         (repo / ".venv" / "bin" / name).write_text("#!/bin/sh\n", encoding="utf-8")
     (repo / "scripts").mkdir(parents=True)
     (repo / "scripts" / "check_implementation_docs.py").write_text("# docs\n", encoding="utf-8")
+    (repo / ".guardrails.toml").write_text(
+        "[[closure.post_tlr_steps]]\n"
+        'name = "site:sync"\n'
+        'command = ["{pnpm}", "site:sync"]\n\n'
+        "[[closure.post_tlr_steps]]\n"
+        'name = "check_docs"\n'
+        'command = ["{python}", "scripts/check_implementation_docs.py"]\n'
+        'required_path = "scripts/check_implementation_docs.py"\n\n'
+        "[[closure.post_tlr_steps]]\n"
+        'name = "site:check"\n'
+        'command = ["{pnpm}", "site:check"]\n',
+        encoding="utf-8",
+    )
     plan_dir = repo / "docs" / "implementation-artifacts" / "bmad" / "epic-test" / "tickets"
     plan_dir.mkdir(parents=True)
     plan_path = plan_dir / "story-1-sample-plan.md"
@@ -372,8 +385,9 @@ def _seed_full_receipt_repo(
     py_file.parent.mkdir(parents=True, exist_ok=True)
     py_file.write_text("VALUE = 1\n", encoding="utf-8")
     (repo / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+    existing_cfg = (repo / ".guardrails.toml").read_text(encoding="utf-8")
     (repo / ".guardrails.toml").write_text(
-        'implementation_artifacts_prefix = "docs/implementation-artifacts/"\n',
+        'implementation_artifacts_prefix = "docs/implementation-artifacts/"\n\n' + existing_cfg,
         encoding="utf-8",
     )
     for args in (
@@ -1047,6 +1061,26 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
         for c in executed2b
     )
     assert any(c[-1] == "site:check" for c in executed2b)
+
+
+def test_close_story_zero_config_runs_only_core_8_steps(tmp_path: Path) -> None:
+    """Without `[[closure.post_tlr_steps]]`, close-story executes no hardcoded pnpm hooks."""
+    repo, plan_path, env_info = _seed_close_repo(tmp_path, status="built")
+    (repo / ".guardrails.toml").unlink()
+    executed: list[list[str]] = []
+    res = run_close_story(
+        plan_path=plan_path,
+        repo_root=repo,
+        story="1",
+        conv="conv-exec-zc",
+        transcripts_dir=str(tmp_path / "no-brain"),
+        env_info=env_info,
+        runner=_rec_ok(executed),
+    )
+    assert res.passed is True
+    assert res.steps_executed == 8
+    assert res.total_steps == 8
+    assert not any("site:sync" in " ".join(c) or "site:check" in " ".join(c) for c in executed)
 
     # Case 2c: recovery exits 0 without recreating coverage.xml -> still fails closed
     repo2c, plan2c, env2c, base2c, cov2c, _d2c = _seed_full_receipt_repo(tmp_path / "recover_empty")
