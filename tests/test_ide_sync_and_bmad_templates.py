@@ -108,6 +108,38 @@ def test_render_bmad_bundle_minimal_and_rich_valid_toml(tmp_path: Path) -> None:
     assert "scripts/agent_check.py" not in min_bundle["rules.toml"]
     assert "eng-check stage-diff" in min_bundle["rules.toml"]
 
+    # BMAD v7.3.0 schema contracts
+    dev_toml = tomllib.loads(min_bundle["bmad-agent-dev.toml"])
+    assert "unattended_before" not in min_bundle["bmad-agent-dev.toml"]
+    assert "unattended_worker" not in min_bundle["bmad-agent-dev.toml"]
+    dev_facts = "\n".join(dev_toml["agent"]["persistent_facts"])
+    assert "100k-120k" in dev_facts
+    assert "40-45" in dev_facts
+    assert "<= 2" in dev_facts
+    assert "ENG_GUARDRAILS_BUDGET_MAX_UNIT_TEST_S" in dev_facts
+    assert "9a" in dev_facts and "9d" in dev_facts
+    assert dev_toml["workflow"]["review"] == "medium"
+    assert dev_toml["workflow"]["commit"] == "local"
+    assert "close-story" in dev_toml["workflow"]["on_complete"]
+
+    cr_toml = tomllib.loads(min_bundle["bmad-code-review.toml"])
+    assert "thorough_lenses" not in min_bundle["bmad-code-review.toml"]
+    assert cr_toml["workflow"]["review"] == "high"
+    assert [lens["id"] for lens in cr_toml["workflow"]["medium_lenses"]] == ["two-pass"]
+    assert [lens["id"] for lens in cr_toml["workflow"]["high_lenses"]] == ["intent-alignment"]
+
+    rules_toml = tomllib.loads(min_bundle["rules.toml"])
+    rules_by_id = {rule["id"]: rule for rule in rules_toml["rules"]}
+    build_rule = rules_by_id["eg-build-review-lenses-and-routing"]
+    assert build_rule["match"] == ["bmad-build", "bmad-build-auto"]
+    assert "quick_lenses" in build_rule["workflow"]
+    assert "thorough_lenses" in build_rule["workflow"]
+    cr_rule = rules_by_id["eg-code-review-lenses-and-routing"]
+    assert cr_rule["match"] == ["bmad-code-review"]
+    assert "high_lenses" in cr_rule["workflow"]
+    assert "quick_lenses" not in cr_rule["workflow"]
+    assert "thorough_lenses" not in cr_rule["workflow"]
+
     rich_dir = tmp_path / "rich"
     rich_dir.mkdir()
     (rich_dir / ".guardrails.toml").write_text(

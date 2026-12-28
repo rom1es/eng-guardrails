@@ -1,6 +1,12 @@
-# bmad-agent-dev customization (unattended & epic run_workflow hardening)
+# bmad-agent-dev customization (BMAD v7.3.0; unattended & epic run_workflow hardening)
+
+[agent]
+persistent_facts = [
+  {dev_agent_orchestration_fact_toml},
+  {dev_agent_worker_fact_toml},
+]
 
 [workflow]
-unattended_before = {unattended_before_toml}
-
-unattended_worker = {unattended_worker_toml}
+review = "medium"
+commit = "local"
+on_complete = {dev_on_complete_toml}

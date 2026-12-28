@@ -1,4 +1,4 @@
-# Cross-skill governance rules (BMAD v7.2)
+# Cross-skill governance rules (BMAD v7.3.0)
 
 [[rules]]
 id = "eg-global-workflow-discipline"
@@ -46,13 +46,13 @@ persistent_facts = [
 ]
 
 [[rules]]
-id = "eg-code-review-lenses-and-routing"
-match = ["bmad-build", "bmad-build-auto", "bmad-code-review"]
+id = "eg-build-review-lenses-and-routing"
+match = ["bmad-build", "bmad-build-auto"]
 surface = "workflow"
 
 [rules.workflow]
 persistent_facts = [
-  "Precedence — Tiered Reviewer Model Routing (SUPERSEDES upstream step-04-review.md, step-oneshot.md, and step-02-review.md rule \"All review subagents must run at the same model capability as the current session\" / \"same model level as this session\"): ALWAYS honor the explicit Model=\"flash\" and Model=\"pro\" assignments in quick_lenses and thorough_lenses (sole pro lens: `{arch_lens_id}`; flash for quick, edge-case-hunter, verification-gap, intent-alignment).",
+  "Precedence — Tiered Reviewer Model Routing (SUPERSEDES upstream step-04-review.md and step-oneshot.md rule \"All review subagents must run at the same model capability as the current session\" / \"same model level as this session\"): ALWAYS honor the explicit Model=\"flash\" and Model=\"pro\" assignments in quick_lenses and thorough_lenses (sole pro lens: `{arch_lens_id}`; flash for quick, edge-case-hunter, verification-gap, intent-alignment).",
   "Tiered Review Discipline: Default per-story review to `flash`-only (`edge-case-hunter` + `verification-gap` or `quick`, `deep <= {deep_share_cap_pct}%`), restrict `{arch_lens_id}` (`pro` / `deep 3.0x`) strictly to (a) Tier-1 / auth / ACL / crypto, (b) cross-package contract/schema (DB), security, or architecture-spine changes, or (c) final end-of-epic cumulative audit, and cap `{arch_lens_id}` at <= 12 turns and <= 15 `read_file` calls anchored on `{diff_file}` + `diff-<short_sha>-signatures.md` (if present).",
 ]
 
@@ -80,6 +80,49 @@ instruction = {edge_case_instruction_toml}
 id = "verification-gap"
 name = "Verification Gap Reviewer (flash)"
 instruction = {verification_gap_instruction_toml}
+
+[[rules]]
+id = "eg-code-review-lenses-and-routing"
+match = ["bmad-code-review"]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Precedence — Tiered Reviewer Model Routing (SUPERSEDES upstream step-02-review.md rule \"All review subagents must run at the same model capability as the current session\" / \"same model level as this session\"): ALWAYS honor the explicit Model=\"flash\" and Model=\"pro\" assignments in medium_lenses and high_lenses (sole pro lens: `{arch_lens_id}`; flash for two-pass, enclosing-flow, cross-file-history, verification-gap, intent-alignment, standards-and-context, security-concurrency).",
+  "Tiered Review Discipline: Default per-story review to `flash`-only (`deep <= {deep_share_cap_pct}%`), restrict `{arch_lens_id}` (`pro` / `deep 3.0x`) strictly to (a) Tier-1 / auth / ACL / crypto, (b) cross-package contract/schema (DB), security, or architecture-spine changes, or (c) final end-of-epic cumulative audit, and cap `{arch_lens_id}` at <= 12 turns and <= 15 `read_file` calls anchored on `{diff_file}` + `diff-<short_sha>-signatures.md` (if present).",
+]
+
+[[rules.workflow.high_lenses]]
+id = {arch_lens_id_toml}
+name = {arch_lens_name_toml}
+instruction = {arch_instruction_toml}
+
+[[rules.workflow.high_lenses]]
+id = "enclosing-flow"
+name = "Enclosing Flow & Edge Cases (flash)"
+instruction = {code_review_enclosing_flow_toml}
+
+[[rules.workflow.high_lenses]]
+id = "cross-file-history"
+name = "Cross-File, Deletions & Claims (flash)"
+instruction = {code_review_cross_file_toml}
+
+[[rules.workflow.high_lenses]]
+id = "verification-gap"
+name = "Verification Gap Reviewer (flash)"
+when = "the target is an audit with behavioral code, or the change profile includes behavioral changes or touched/deleted tests"
+instruction = {code_review_verification_gap_toml}
+
+[[rules.workflow.high_lenses]]
+id = "standards-and-context"
+name = "Standards, PR Threads & Contract (flash)"
+instruction = {code_review_standards_toml}
+
+[[rules.workflow.high_lenses]]
+id = "security-concurrency"
+name = "Security & Concurrency (flash)"
+when = "the target is an audit touching sensitive paths or the change profile touches auth/tenancy/concurrency/security/migrations/network/CI"
+instruction = {code_review_security_toml}
 
 [[rules]]
 id = "eg-build-shared-orchestration"

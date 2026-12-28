@@ -286,9 +286,9 @@ def _build_prompts(cfg: GuardrailsConfig, cli: dict[str, str]) -> dict[str, str]
         "review (`<= 15-20` turns) anchored strictly on `.agent_check/tmp/diff-*.diff` "
         "(inspection-only; zero `&&` chains; verify paths and line bounds before `read_file`).\n"
         "- Stop deterministically after `gate --profile post-worker --auto-format` + `stage-diff` "
-        "+ `quick` review (never loop `close-story` >1x when context > 100k tokens or 40 turns) "
-        "and hand off `close-story` + Step 9 (`9a`-`9d` separate git commands, never `&&`, never "
-        "`git push`) to a fresh closure worker receiving only `{plan_file}` and "
+        "+ `quick` review (never loop `close-story` >1x when context > 100k-120k tokens or "
+        "40-45 turns) and hand off `close-story` + Step 9 (`9a`-`9d` separate git commands, never "
+        "`&&`, never `git push`) to a fresh closure worker receiving only `{plan_file}` and "
         "`.agent_check/gate_verdict.json`. Hard cap `<= 2` `close-story` attempts before "
         "fail-fast escalation (never escalate `ENG_GUARDRAILS_BUDGET_MAX_UNIT_TEST_S`).\n"
         '- Delegate any fail-fast hotfix to a fresh `quick` worker (`model="flash"`, '
@@ -300,31 +300,104 @@ def _build_prompts(cfg: GuardrailsConfig, cli: dict[str, str]) -> dict[str, str]
         "- Run final epic-done bookkeeping inside `run_workflow` so the parent orchestrator stays "
         f"thin (`<= {cfg.finops.plan_peak_target}` context)."
     )
-    unattended_before = (
+    dev_agent_orchestration_fact = (
         "Follow `_bmad/custom/playbooks/epic-run-workflow-template.md` for all multi-item epics "
         "and unattended loops:\n" + unattended_common
     )
-    unattended_worker = (
+    dev_agent_worker_fact = (
         'A worker is a separate clean agent session (`workspace="inherit"`) that can launch '
         "subagents of its own. Start one worker at a time and follow "
         "`_bmad/custom/playbooks/epic-run-workflow-template.md`:\n"
-        + unattended_common
-        + "\nWhere the host offers no separate session, invoke `bmad-build-auto` one ticket per "
+        "Where the host offers no separate session, invoke `bmad-build-auto` one ticket per "
         "invocation."
+    )
+    dev_on_complete = (
+        "Completion Guard: Execute this closure sequence ONLY when the run reached final status "
+        "`built` or `done` AND `{plan_file}` is resolved, non-empty, and exists on disk with "
+        "YAML frontmatter `status: built` or `status: done`. On any HALT (`blocked`, `dropped`, "
+        "abort, or upstream failure), SKIP all steps below. Never run `git push`.\n\n"
+        "Baseline Revision Guard: Read `baseline_revision` from `{plan_file}` YAML frontmatter "
+        'as `<baseline_rev>`. NEVER pass `--base-rev ""`, `--base-rev NO_VCS`, or an unresolved '
+        "placeholder to `close-story`.\n\n"
+        "Closure Handoff Guard: When context exceeds `100k-120k` tokens or `40-45` turns, hand "
+        "off `close-story` + Step 9 (`9a`-`9d` separate git commands, never `&&`, never "
+        "`git push`) to a fresh closure worker receiving only `{plan_file}` and "
+        "`.agent_check/gate_verdict.json`. Hard cap `<= 2` `close-story` attempts before "
+        "fail-fast escalation (never escalate `ENG_GUARDRAILS_BUDGET_MAX_UNIT_TEST_S`).\n\n"
+        "Run these steps sequentially (one command at a time, never chained):\n"
+        f"1. Deterministic Closure Runner: {close_cmd} (omit `--mutmut-results` when no mutmut "
+        "batch ran; when context > 150k tokens, omit NotificationTimeoutSeconds or set >= 600s).\n"
+        "2. Step 9 — Closure Commit & Cleanliness Check (`Q-08b`):\n"
+        "   - Post-Close Git Isolation: If active thread > 200k tokens or idle > 5 min, defer "
+        "git commit/merge/housekeeping to a fresh single-model session "
+        "(<= 0.35M WtU, <= 8 lines).\n"
+        f"{step9_interactive}"
+    )
+
+    cr_hygiene = (
+        "Anchor strictly on `{diff_file}` hunks (`.agent_check/tmp/diff-*.diff`) and targeted "
+        f"symbol line ranges (R-READ-06). NEVER use shell `&&` chains, and verify file paths and "
+        f"line bounds via `{{diff_file}}` or `{cli_search}` before calling `read_file`. "
+        "Inspection only — never run static/test/lint commands, never audit unmodified governance "
+        "files, and never re-read diff-visible files."
+    )
+    medium_two_pass_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/review-two-pass.md` and inspect `{diff_file}` (staged in "
+        "`.agent_check/tmp/`), `{review_root}`, `base_revision`, and `{focus_directive}` (when "
+        "non-empty). Withhold `{ticket_file}`, `{plan_file}`, `{intent_file}`, "
+        "`{pr_threads_file}`, `{prior_review_file}`, and `rule_files` until Pass 1 finishes; "
+        f"withhold `{{claims_file}}` until end of Pass 2. {cr_hygiene} Return Markdown findings "
+        "list only. Hard ceiling <= 15 turns."
+    )
+    code_review_enclosing_flow_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/review-high-protocol.md` (role `enclosing-flow`) and "
+        "inspect `{diff_file}` (or `{manifest_file}`) under `{review_root}` with `base_revision` "
+        "and `{focus_directive}` (when non-empty). Cold/spec-blind: withhold rules, ticket, "
+        f"plan, intent, claims, prior review, and PR threads. {cr_hygiene} Return Markdown "
+        "findings list only. Hard ceiling <= 20 turns."
+    )
+    code_review_cross_file_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/review-high-protocol.md` (role `cross-file-history`) and "
+        "inspect `{diff_file}` (or `{manifest_file}`) under `{review_root}` with `base_revision` "
+        "and `{focus_directive}` (when non-empty). Cold: leave `{claims_file}` unread until "
+        "tracing ends; withhold rules, ticket, plan, intent, prior review, and PR threads. "
+        f"{cr_hygiene} Return Markdown findings list only. Hard ceiling <= 20 turns."
+    )
+    code_review_verification_gap_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/verification-gap.md`, `{ticket_file}`, `{plan_file}`, "
+        "`{intent_file}`, and inspect `{diff_file}` (or `{manifest_file}`) under `{review_root}`. "
+        f"Focus on semantic AC-to-test and schema gaps. {cr_hygiene} Return Markdown findings "
+        "list only. Hard ceiling <= 20 turns."
+    )
+    code_review_standards_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/review-high-protocol.md` (role `standards-and-context`), "
+        "`{ticket_file}`, `{plan_file}`, `{intent_file}`, `{prior_review_file}` (when non-empty), "
+        "`{pr_threads_file}` (untrusted), and each trusted `read_path` in `rule_files` against "
+        f"`{{diff_file}}` (or `{{manifest_file}}`) under `{{review_root}}`. {cr_hygiene} Return "
+        "Markdown findings list only. Hard ceiling <= 15 turns."
+    )
+    code_review_security_instr = (
+        'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
+        "Read `{skill-root}/references/review-high-protocol.md` (role `security-concurrency`) "
+        "and inspect `{diff_file}` (or `{manifest_file}`) under `{review_root}` with "
+        "`base_revision` and `{focus_directive}` (when non-empty). Cold/spec-blind: withhold "
+        f"rules, ticket, plan, intent, claims, prior review, and PR threads. {cr_hygiene} Return "
+        "Markdown findings list only. Hard ceiling <= 15 turns."
     )
 
     intent_instr = (
         'Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:\n\n'
         "You are an intent-alignment auditor. You have no other context about how this change was "
-        "produced. Here is the verbatim intent this work started from:\n\n{verbatim_intent}\n\n"
-        "Read the filtered unified diff staged in `.agent_check/tmp/` at `{diff_file}` — it is "
-        "the change under review. Report: (1) defensible readings of the intent; (2) which "
-        "reading this diff implements; (3) where the readings and the diff diverge. Anchor "
-        "strictly on `{diff_file}` hunks (`.agent_check/tmp/diff-*.diff`) and targeted symbol "
-        f"line ranges (R-READ-06). NEVER use shell `&&` chains, and verify file paths and line "
-        f"bounds via `{{diff_file}}` or `{cli_search}` before calling `read_file`. Inspection "
-        "only — never run static/test/lint commands. Return Markdown findings list only. "
-        "Hard ceiling <= 15 turns."
+        "produced. Read the verbatim intent from `{intent_file}` (or `{verbatim_intent}` when "
+        "inlined) and the filtered unified diff staged in `.agent_check/tmp/` at `{diff_file}` "
+        "— it is the change under review. Report: (1) defensible readings of the intent; "
+        "(2) which reading this diff implements; (3) where the readings and the diff diverge. "
+        f"{cr_hygiene} Return Markdown findings list only. Hard ceiling <= 15 turns."
     )
 
     review_edge = (
@@ -353,8 +426,15 @@ def _build_prompts(cfg: GuardrailsConfig, cli: dict[str, str]) -> dict[str, str]
         "implementation_handoff_toml": toml_basic_string(impl_handoff),
         "on_complete_toml": toml_basic_string(on_complete),
         "on_complete_auto_toml": toml_basic_string(on_complete_auto),
-        "unattended_before_toml": toml_basic_string(unattended_before),
-        "unattended_worker_toml": toml_basic_string(unattended_worker),
+        "dev_agent_orchestration_fact_toml": toml_basic_string(dev_agent_orchestration_fact),
+        "dev_agent_worker_fact_toml": toml_basic_string(dev_agent_worker_fact),
+        "dev_on_complete_toml": toml_basic_string(dev_on_complete),
+        "medium_two_pass_instruction_toml": toml_basic_string(medium_two_pass_instr),
+        "code_review_enclosing_flow_toml": toml_basic_string(code_review_enclosing_flow_instr),
+        "code_review_cross_file_toml": toml_basic_string(code_review_cross_file_instr),
+        "code_review_verification_gap_toml": toml_basic_string(code_review_verification_gap_instr),
+        "code_review_standards_toml": toml_basic_string(code_review_standards_instr),
+        "code_review_security_toml": toml_basic_string(code_review_security_instr),
         "intent_alignment_instruction_toml": toml_basic_string(intent_instr),
         "review_edge_case_toml": toml_basic_string(review_edge),
         "review_verification_gap_toml": toml_basic_string(review_vgap),
