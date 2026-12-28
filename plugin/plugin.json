@@ -1,0 +1,11 @@
+{
+  "name": "eng-guardrails",
+  "displayName": "Engineering Guardrails",
+  "version": "0.1.0",
+  "description": "Stack-agnostic engineering guardrails, FinOps token forensics, AST search, and test quality verification.",
+  "suggestedPrompts": [
+    "Run a FinOps audit on the current worktree using eng-finops",
+    "Scout symbols and line ranges before editing files using eng-scout",
+    "Run deterministic quality gates on modified files using eng-check"
+  ]
+}

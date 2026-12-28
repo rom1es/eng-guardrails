@@ -1,0 +1,11 @@
+# BMAD v7.2 adapter customization surface for bmod-eng-guardrails.
+# Threshold and selector overrides live in `.guardrails.toml`
+# (or `_bmad/custom/eng-guardrails.toml` / `[modules.eng-guardrails]` in `_bmad/custom/config.toml`),
+# loaded by `eng_guardrails.core.guardrails_config`.
+
+[workflow]
+activation_steps_prepend = []
+activation_steps_append = []
+persistent_facts = []
+on_complete = ""
+config_file = ".guardrails.toml"

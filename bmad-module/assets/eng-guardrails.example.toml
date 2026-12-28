@@ -1,0 +1,27 @@
+# Example repository config for `eng-guardrails`
+# Place at `.guardrails.toml` (or `_bmad/custom/eng-guardrails.toml`).
+# Loaded by `eng_guardrails.core.guardrails_config` as the configuration SSOT.
+
+stack = "python-ts"
+diff_cover_min = 80
+tier1_branch_min = 80.0
+max_story_files = 15
+unit_test_budget_s = 1.0
+max_mocks_per_test = 10
+max_agents_bytes = 4096
+max_always_on_bytes = 20480
+diff_excludes = [
+  "packages/api-client/src/generated/**",
+  "pnpm-lock.yaml",
+  "uv.lock",
+  "apps/web/dist/**",
+]
+barrel_hub_modules = [
+  "my_app",
+  "my_app.main",
+  "my_app.routers",
+]
+
+# Optional Tier-1 branch coverage domain overrides.
+# [tier1_domain_specs]
+# auth_iam = ["my_app/routers/auth.py", "my_app/permissions/rbac.py"]

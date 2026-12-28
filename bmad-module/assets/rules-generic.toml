@@ -1,0 +1,90 @@
+# Generic reusable workflow & FinOps governance rules preset (stack-agnostic)
+
+[[rules]]
+id = "generic-workflow-discipline"
+match = [
+  "bmad-build",
+  "bmad-build-auto",
+  "bmad-code-review",
+  "bmad-deep-recon",
+  "bmad-facilitate",
+  "bmad-project-context",
+  "bmad-qa-generate-e2e-tests",
+  "bmad-retrospective",
+  "bmad-review",
+  "bmad-walkthrough",
+]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Never poll manage_task/schedule(); run deterministic gates synchronously with appropriate timeouts and omit short async timeouts on long closure commands.",
+  "Escalate design/contract/spec ambiguity to Model=\"pro\" (TypeName=\"research\") docs-only diagnosis; halt on code/runtime/env blockers with a 3-point diagnostic.",
+  "Read by bounded symbol slices and batch edits per file into a single edit_file(Edits=[...]) call; skip confirmatory post-edit read_file calls.",
+  "Never chain shell commands with &&; execute one command per run_command call.",
+]
+
+[[rules]]
+id = "generic-filtered-diff-staging"
+match = ["bmad-build", "bmad-build-auto", "bmad-code-review", "bmad-review"]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Workspace-Local Diff Staging: ALWAYS stage {diff_file} inside {project-root}/.agent_check/tmp/ via `eng-check stage-diff --base <baseline_revision>` (reading diff_excludes from `.guardrails.toml`) rather than /tmp/.",
+]
+
+[[rules]]
+id = "generic-tiered-review-routing"
+match = ["bmad-build", "bmad-build-auto", "bmad-code-review"]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Tiered Reviewer Model Routing: Default per-story review to `flash` lenses (`quick`, `edge-case-hunter`, `verification-gap`, `intent-alignment`) and restrict `pro` deep review (<= 7% share) to high-risk security, schema, or end-of-epic audits.",
+]
+
+[[rules.workflow.quick_lenses]]
+id = "quick"
+name = "Generic Quick Review (flash)"
+instruction = """
+Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:
+
+Read `{ticket_file}` (if present), `{plan_file}` (if present), and the filtered unified diff staged at `{diff_file}` in `.agent_check/tmp/`.
+Verify change against intent: {verbatim_intent}
+Report unmet ACs/invariants and concrete bugs with code evidence anchored strictly on `{diff_file}` hunks. Never chain shell commands with `&&`. Inspection only — no test/lint execution or full-file re-reads. Hard ceiling <= 15 turns.
+"""
+
+[[rules.workflow.thorough_lenses]]
+id = "edge-case-hunter"
+name = "Edge Case Hunter (flash)"
+instruction = """
+Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:
+
+Read `{skill-root}/review-prompts/edge-case-hunter.md` and inspect `{diff_file}` (staged in `.agent_check/tmp/`).
+Anchor strictly on `{diff_file}` hunks. Inspection only — never run tests or linters. Return ONLY the raw JSON array defined in `edge-case-hunter.md`. Hard ceiling <= 20 turns.
+"""
+
+[[rules.workflow.thorough_lenses]]
+id = "verification-gap"
+name = "Verification Gap Reviewer (flash)"
+instruction = """
+Launch `invoke_subagent` with `TypeName="research"` and `Model="flash"`:
+
+Read `{skill-root}/review-prompts/verification-gap.md`, `{plan_file}` (if present), and inspect `{verbatim_intent}` and `{diff_file}`.
+Focus on semantic AC-to-test gaps without duplicating deterministic linters. Anchor strictly on `{diff_file}` hunks. Hard ceiling <= 20 turns.
+"""
+
+[[rules]]
+id = "generic-build-shared-orchestration"
+match = ["bmad-build", "bmad-build-auto"]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "Review Loop Cap: If review_loop_iteration > 2 on the same root cause, HALT and escalate immediately.",
+  "Stateless Fixer Only (multi-lot orchestration): Launch a fresh stateless fixer (`TypeName=\"self\"`, `Model=\"flash\"`) with exact findings, file paths, and line ranges instead of re-engaging implementation workers.",
+  "Deterministic Retry Cap: Run `eng-check fixer-guard --story <id> --check` BEFORE every fixer dispatch; on exit 2, HALT and escalate.",
+  "Isolated Gate Turns: Run every deterministic gate or closure command in its own isolated turn.",
+  "Rotate sessions proactively at > 100k tokens or > 45 turns (hard ceiling < 220k tokens / 65 turns).",
+]

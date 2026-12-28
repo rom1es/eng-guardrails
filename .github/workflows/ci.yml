@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy --strict src/eng_guardrails
+      - run: uv run pytest -q
+      - run: uv build
+      - name: Smoke test built wheel via uvx
+        run: |
+          uvx --from dist/eng_guardrails-*.whl eng-check --help
+          uvx --from dist/eng_guardrails-*.whl eng-search --help
+          uvx --from dist/eng_guardrails-*.whl eng-scout --help
+          uvx --from dist/eng_guardrails-*.whl eng-finops --help
+          uvx --from dist/eng_guardrails-*.whl eng-lint-tests --help
+          uvx --from dist/eng_guardrails-*.whl eng-tlr --help

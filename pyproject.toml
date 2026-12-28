@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eng-guardrails"
+version = "0.1.0"
+description = "Stack-agnostic engineering guardrails, FinOps forensics, and test quality CLI."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+python = ["coverage>=7.0", "diff-cover>=9.0"]
+dev = ["pytest>=8.3.0", "pytest-xdist>=3.6.0", "coverage>=7.0", "diff-cover>=9.0", "ruff>=0.11.0", "mypy>=1.15.0"]
+
+[project.scripts]
+eng-check = "eng_guardrails.cli:eng_check"
+eng-search = "eng_guardrails.cli:eng_search"
+eng-scout = "eng_guardrails.cli:eng_scout"
+eng-finops = "eng_guardrails.cli:eng_finops"
+eng-lint-tests = "eng_guardrails.cli:eng_lint_tests"
+eng-tlr = "eng_guardrails.cli:eng_tlr"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+eng_guardrails = ["py.typed"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "unit: fast hermetic unit test",
+    "story(id): trace test to a work item identifier",
+    "allow_local_socket: allow loopback socket connections in unit tests",
+]
