@@ -127,6 +127,9 @@ def resolve_toolchain_env(repo_root: Path | None = None) -> ToolchainEnv:
     venv_dir = resolve_venv_dir(root)
     bin_dir = venv_dir / "bin"
     python_paths = load_pyproject_pythonpath(root)
+    pkg_root = Path(__file__).resolve().parents[2]
+    if pkg_root not in python_paths:
+        python_paths.append(pkg_root)
     pythonpath = os.pathsep.join(str(p) for p in python_paths)
     cfg = load_guardrails_config(root)
 

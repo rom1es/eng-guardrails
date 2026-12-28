@@ -31,10 +31,10 @@ from eng_guardrails.core.finops_helpers import (  # noqa: E402
 from eng_guardrails.core.fixer_guard import main as fixer_guard_main  # noqa: E402
 from eng_guardrails.core.gate_runner import run_deterministic_gates  # noqa: E402
 from eng_guardrails.core.preflight_story_scope import main as preflight_main  # noqa: E402
+from eng_guardrails.core.stack_adapter import get_stack_adapter  # noqa: E402
 from eng_guardrails.core.stage_diff import main as stage_diff_main  # noqa: E402
 from eng_guardrails.core.stages import run_with_bounce  # noqa: E402
 from eng_guardrails.core.token_discovery import default_transcripts_dir  # noqa: E402
-from eng_guardrails.stacks.typescript.playwright_shards import run_playwright_shards  # noqa: E402
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL [agent_check]: {exc}", file=sys.stderr)
             return 1
     if args.stage == "e2e-shards":
-        sh_verdict = run_playwright_shards(
+        sh_verdict = get_stack_adapter("typescript").run_e2e_shards(
             env_info,
             scopes=args.spec_scope,
             shard_count=args.shards,

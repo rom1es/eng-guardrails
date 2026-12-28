@@ -63,6 +63,7 @@ def _init_gate_git_repo(tmp_path: Path) -> tuple[Path, ToolchainEnv, str, Path]:
     )
 
     optional_paths = [rel for _, rel, _ in PRE_MERGE_OPTIONAL_SCRIPTS]
+    (repo / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
     for rel in (
         "scripts/lint_tests.py",
         "scripts/lint_spine.py",
@@ -112,7 +113,7 @@ def _ok_runner(seen_cmds: list[list[str]]) -> object:
         joined = " ".join(cmd)
         if "lint_spine.py" in joined:
             return CommandResult(0, json.dumps({"ok": True, "total_findings": 0}), "")
-        if "coverage_gate.py" in joined:
+        if "coverage_gate" in joined:
             return CommandResult(0, "PASS [coverage-gate]: Tier-1 branch coverage 92.5%", "")
         if "diff_cover.diff_cover_tool" in joined:
             return CommandResult(0, "Coverage: 95.0%", "")
@@ -376,7 +377,7 @@ def test_close_story_no_skip_propagates_to_budget_full_and_disables_fast_verdict
     )
     assert res_default.passed is True
     assert cmds_default[2][1:3] == ["--strict", "packages/app-core"]
-    assert cmds_default[4][1:] == ["scripts/agent_check.py", "budget"]
+    assert cmds_default[4][1:] == ["-m", "eng_guardrails.core.agent_check", "budget"]
     assert "--no-skip" not in cmds_default[5]
     assert "--reuse-fast-verdict" in cmds_default[6]
 
@@ -394,7 +395,12 @@ def test_close_story_no_skip_propagates_to_budget_full_and_disables_fast_verdict
     )
     assert res_no_skip.passed is True
     assert cmds_no_skip[2][1:3] == ["--strict", "packages/app-core"]
-    assert cmds_no_skip[4][1:] == ["scripts/agent_check.py", "budget", "--no-skip"]
+    assert cmds_no_skip[4][1:] == [
+        "-m",
+        "eng_guardrails.core.agent_check",
+        "budget",
+        "--no-skip",
+    ]
     assert "--no-skip" in cmds_no_skip[5]
     assert "--reuse-fast-verdict" not in cmds_no_skip[6]
     assert set(COVERAGE_GATE_NAMES) == {"coverage-gate", "diff-cover"}

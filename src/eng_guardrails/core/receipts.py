@@ -97,7 +97,15 @@ def _venv_dist_digest(venv_dir: Path) -> str:
 
 
 def _runner_source_digest(repo_root: Path) -> str:
+    from eng_guardrails import __version__
+
     hasher = hashlib.sha256()
+    hasher.update(f"eng_guardrails={__version__}\0".encode())
+    guardrails_toml = repo_root / ".guardrails.toml"
+    if guardrails_toml.is_file():
+        hasher.update(b".guardrails.toml\0")
+        hasher.update(guardrails_toml.read_bytes())
+        hasher.update(b"\0")
     runner_files: list[Path] = []
     scripts_dir = repo_root / "scripts"
     if scripts_dir.is_dir():

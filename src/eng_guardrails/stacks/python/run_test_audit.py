@@ -305,22 +305,37 @@ def main(argv: list[str] | None = None) -> int:
     py = _venv("python")
     steps: list[StepResult] = []
     # 1. Integrated lint and governance tools
-    for step_name, script_args, artifact in (
-        ("lint-tests", ["scripts/lint_tests.py"], "lint-tests.txt"),
-        (
+    if (REPO_ROOT / "tests").is_dir():
+        steps.append(
+            _run_cmd(
+                "lint-tests",
+                [py, "-m", "eng_guardrails.stacks.python.lint_tests"],
+                out_dir / "lint-tests.txt",
+            )
+        )
+    steps.append(
+        _run_cmd(
             "test-redundancy-audit",
-            ["scripts/test_redundancy_audit.py"],
-            "test-redundancy-audit.txt",
-        ),
-        (
-            "fixture-index-check",
-            ["scripts/generate_test_fixture_index.py", "--check"],
-            "fixture-index-check.txt",
-        ),
-        ("agent-rules-check", ["scripts/check_agent_rules.py"], "agent-rules-check.txt"),
-    ):
-        if (REPO_ROOT / script_args[0]).exists():
-            steps.append(_run_cmd(step_name, [py, *script_args], out_dir / artifact))
+            [py, "-m", "eng_guardrails.stacks.python.test_redundancy_audit"],
+            out_dir / "test-redundancy-audit.txt",
+        )
+    )
+    if (REPO_ROOT / "scripts" / "generate_test_fixture_index.py").exists():
+        steps.append(
+            _run_cmd(
+                "fixture-index-check",
+                [py, "scripts/generate_test_fixture_index.py", "--check"],
+                out_dir / "fixture-index-check.txt",
+            )
+        )
+    if (REPO_ROOT / "AGENTS.md").exists():
+        steps.append(
+            _run_cmd(
+                "agent-rules-check",
+                [py, "-m", "eng_guardrails.core.check_agent_rules", "--root", str(REPO_ROOT)],
+                out_dir / "agent-rules-check.txt",
+            )
+        )
     # 2. Static Python and integration container inventories
     steps.append(_collect_py_inventory(out_dir))
     steps.append(_scan_integration_containers(out_dir))
@@ -354,7 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     # 4. AST + coverage redundancy audit
     audit_cmd = [
         py,
-        "scripts/audit_tests.py",
+        "-m",
+        "eng_guardrails.stacks.python.audit_tests",
         "--root",
         ".",
         "--exclude",

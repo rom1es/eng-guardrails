@@ -24,7 +24,7 @@ python -m eng_guardrails.core.export_commit_context [commit] [--out-dir <dir>] [
 Or via `uvx`:
 
 ```bash
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 python -m eng_guardrails.core.export_commit_context [commit] --dry-run
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 python -m eng_guardrails.core.export_commit_context [commit] --dry-run
 ```
 
 ### Arguments

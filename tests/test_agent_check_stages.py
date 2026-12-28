@@ -54,13 +54,17 @@ def _make_fake_repo(tmp_path: Path) -> Path:
 
 
 def _fake_env(repo: Path) -> ToolchainEnv:
+    bin_dir = repo / ".venv" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("ruff", "mypy", "lint-imports"):
+        (bin_dir / name).write_text("#!/bin/sh\n", encoding="utf-8")
     return ToolchainEnv(
         repo_root=repo,
         venv_dir=repo / ".venv",
         python_bin=Path("/usr/bin/python3"),
-        ruff_bin=Path("/usr/bin/ruff"),
-        mypy_bin=Path("/usr/bin/mypy"),
-        lint_imports_bin=Path("/usr/bin/lint-imports"),
+        ruff_bin=bin_dir / "ruff",
+        mypy_bin=bin_dir / "mypy",
+        lint_imports_bin=bin_dir / "lint-imports",
         pnpm_bin="pnpm",
         node_bin="node",
         pythonpath=str(repo),

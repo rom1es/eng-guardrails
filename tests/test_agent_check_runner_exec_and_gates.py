@@ -196,6 +196,9 @@ def test_static_gates_mypy_ts_spine_secrets_and_autofix(tmp_path: Path) -> None:
     hook = tmp_path / ".venv" / "bin" / "detect-secrets-hook"
     hook.parent.mkdir(parents=True)
     hook.write_text("#!/bin/sh\n", encoding="utf-8")
+    for bin_name in ("ruff", "mypy", "lint-imports"):
+        (hook.parent / bin_name).write_text("#!/bin/sh\n", encoding="utf-8")
+    (tmp_path / ".importlinter").write_text("[importlinter]\n", encoding="utf-8")
 
     # resolve_mypy_targets
     assert resolve_mypy_targets(tmp_path, ["pyproject.toml"]) == ["packages/app-core"]

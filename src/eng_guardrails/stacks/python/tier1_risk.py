@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from eng_guardrails.core.changes import normalize_rel_posix_path
+from eng_guardrails.core.guardrails_config import (
+    match_tier1_domain as _core_match_tier1_domain,
+)
 
 TIER1_TARGET_BRANCH_PERCENT = 80.0
 TIER1_ABSOLUTE_MODULE_FLOOR_PERCENT = 70.0
@@ -33,11 +36,7 @@ def match_tier1_domain(
 ) -> str | None:
     """Return the Tier-1 domain key matching `path_str`, or `None` if standard risk."""
     specs = TIER1_DOMAIN_SPECS if domain_specs is None else domain_specs
-    normalized = normalize_rel_posix_path(path_str)
-    for domain, patterns in specs.items():
-        if any(pattern in normalized for pattern in patterns):
-            return domain
-    return None
+    return _core_match_tier1_domain(path_str, domain_specs=specs)
 
 
 def _parse_rate_percent(raw_rate: str | None) -> float | None:

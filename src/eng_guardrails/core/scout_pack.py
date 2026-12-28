@@ -26,6 +26,7 @@ from eng_guardrails.core.gitnexus_client import (  # noqa: E402
 from eng_guardrails.core.guardrails_config import (  # noqa: E402
     is_diff_excluded,
     load_guardrails_config,
+    match_tier1_domain,
 )
 from eng_guardrails.core.scout_story import (  # noqa: E402
     ScoutStoryError,
@@ -35,8 +36,7 @@ from eng_guardrails.core.scout_story import (  # noqa: E402
     format_symbol_manifest_table,
     resolve_story_scout_inputs,
 )
-from eng_guardrails.stacks.python.impact import select_impacted_targets  # noqa: E402
-from eng_guardrails.stacks.python.tier1_risk import match_tier1_domain  # noqa: E402
+from eng_guardrails.core.stack_adapter import get_stack_adapter  # noqa: E402
 
 SHARED_TOPO_MARKERS: tuple[str, ...] = (
     "SharedIntegrationTopology",
@@ -179,8 +179,8 @@ def build_scout_pack(
     effective_max_files = max_files if max_files is not None else cfg.max_story_files
     targets = [t for t in targets if not is_diff_excluded(t, cfg.diff_excludes)]
     tokens = _tokenize(queries, targets)
-    plan = select_impacted_targets(
-        repo_root, touched_files=targets, barrel_hub_modules=cfg.barrel_hub_modules
+    plan = get_stack_adapter("python").impact(
+        repo_root, files=targets, barrel_hub_modules=cfg.barrel_hub_modules
     )
     blast = (
         blast_radius

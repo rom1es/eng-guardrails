@@ -213,6 +213,18 @@ def expand_check_command(
     return [mapping.get(tok, tok) for tok in command]
 
 
+def match_tier1_domain(
+    path_str: str, *, domain_specs: Mapping[str, tuple[str, ...]] | None = None
+) -> str | None:
+    """Return the Tier-1 domain key matching `path_str`, or `None` if standard risk."""
+    specs: Mapping[str, tuple[str, ...]] = {} if domain_specs is None else domain_specs
+    normalized = normalize_rel_posix_path(path_str)
+    for domain, patterns in specs.items():
+        if any(pattern in normalized for pattern in patterns):
+            return domain
+    return None
+
+
 def is_diff_excluded(path: str, excludes: Iterable[str]) -> bool:
     """Return True when repo-relative `path` matches any `diff_excludes` glob or prefix."""
     norm = normalize_rel_posix_path(path).rstrip("/")

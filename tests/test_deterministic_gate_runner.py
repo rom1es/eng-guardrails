@@ -170,7 +170,7 @@ def test_zero_trust_rejects_worker_passed_claim_on_gate_failure_or_timeout(
             (failing_gate == "mypy" and "mypy" in cmd[0])
             or (failing_gate == "english-dev-audit" and "english_dev_audit" in cmd_str)
             or (failing_gate == "no-manual-app-state-audit" and "no_manual_app_state" in cmd_str)
-            or (failing_gate == "coverage-gate" and "coverage_gate.py" in cmd_str)
+            or (failing_gate == "coverage-gate" and "coverage_gate" in cmd_str)
             or (failing_gate == "site-check" and "site:check" in cmd_str)
         )
         if matched:
@@ -319,10 +319,9 @@ def test_passing_run_and_cli_gate_entrypoint(
 def test_pre_merge_closure_gates_and_lint_spine_fail_closed(tmp_path: Path) -> None:
     assert SPINE_WORKSPACE_REL == "docs/architecture"
     repo, env_info = _make_gate_repo(tmp_path)
+    (repo / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
     for rel in (
         SPINE_SCRIPT_REL,
-        "scripts/check_agent_rules.py",
-        "scripts/lint_agent_governance.py",
         "scripts/generate_test_fixture_index.py",
         "scripts/check_implementation_docs.py",
         "scripts/export_openapi.py",
@@ -665,3 +664,52 @@ def test_debug_print_limit_default_and_override(
     assert verdict.passed is True
     assert seen_limits
     assert all(val == expected for val in seen_limits)
+
+
+def test_gate_plan_uses_native_entrypoints_without_host_scripts(tmp_path: Path) -> None:
+    """Gate plans must not require legacy `scripts/lint_tests.py` or `coverage_gate.py`."""
+    repo = tmp_path / "external_repo"
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    for name in ("ruff", "mypy", "lint-imports"):
+        (repo / ".venv" / "bin" / name).write_text("#!/bin/sh\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+    (repo / "packages" / "pkg" / "src").mkdir(parents=True)
+    (repo / "packages" / "pkg" / "src" / "mod.py").write_text("X = 1\n", encoding="utf-8")
+    cov_xml = repo / ".agent_check" / "coverage.xml"
+    cov_xml.parent.mkdir(parents=True)
+    cov_xml.write_text("<coverage/>\n", encoding="utf-8")
+    env_info = ToolchainEnv(
+        repo_root=repo,
+        venv_dir=repo / ".venv",
+        python_bin=Path(sys.executable),
+        ruff_bin=repo / ".venv" / "bin" / "ruff",
+        mypy_bin=repo / ".venv" / "bin" / "mypy",
+        lint_imports_bin=repo / ".venv" / "bin" / "lint-imports",
+        pnpm_bin="pnpm",
+        node_bin="node",
+        pythonpath=str(repo),
+    )
+
+    specs = {
+        s.name: s
+        for s in build_gate_plan(
+            env_info,
+            profile="pre-merge",
+            touched_files=["packages/pkg/src/mod.py"],
+            coverage_xml_path=cov_xml,
+        )
+    }
+    assert specs["lint-tests"].command[1:] == ["-m", "eng_guardrails.stacks.python.lint_tests"]
+    assert specs["lint-tests"].required_path is None
+    assert specs["rules-lint"].command[1:3] == ["-m", "eng_guardrails.core.check_agent_rules"]
+    assert specs["rules-lint"].required_path is None
+    assert specs["governance-lint"].command[1:3] == [
+        "-m",
+        "eng_guardrails.core.lint_agent_governance",
+    ]
+    assert specs["governance-lint"].required_path is None
+    assert specs["coverage-gate"].command[1:3] == [
+        "-m",
+        "eng_guardrails.stacks.python.coverage_gate",
+    ]
+    assert specs["coverage-gate"].required_path is None

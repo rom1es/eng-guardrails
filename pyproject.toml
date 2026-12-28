@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eng-guardrails"
-version = "0.1.0"
+version = "0.1.1"
 description = "Stack-agnostic engineering guardrails, FinOps forensics, and test quality CLI."
 readme = "README.md"
 license = "Apache-2.0"
@@ -39,7 +39,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "src"
+mypy_path = ["src", "tests"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]

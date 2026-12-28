@@ -7,15 +7,15 @@ Stack-agnostic engineering guardrails, FinOps token forensics, AST search/scout,
 Run directly against any repository without adding `eng-guardrails` to the target project's `pyproject.toml` or lockfile:
 
 ```bash
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-check --help
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-search --pattern "def main" --path src
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-scout --help
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-finops --help
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-lint-tests --help
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.0 eng-tlr --help
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-check --help
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-search --pattern "def main" --path src
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-scout --help
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-finops --help
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-lint-tests --help
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 eng-tlr --help
 ```
 
-Pin to an immutable release tag (such as `@v0.1.0`) or commit SHA in CI workflows.
+Pin to an immutable release tag (such as `@v0.1.1`) or commit SHA in CI workflows.
 
 ## CLI Entrypoints
 

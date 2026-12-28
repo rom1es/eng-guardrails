@@ -1,6 +1,6 @@
 [bmod]
 code = "eng-guardrails"
-version = "0.1.0"
+version = "0.1.1"
 update_source = "github:rom1es/eng-guardrails/bmad-module"
 skills = []
 required_skills = [

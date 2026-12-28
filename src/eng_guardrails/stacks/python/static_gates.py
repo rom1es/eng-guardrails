@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import tomllib
 from pathlib import Path
 
 from eng_guardrails.core.changes import hash_file_bytes
@@ -101,6 +102,20 @@ def _has_root_package_script(repo_root: Path, script_name: str) -> bool:
     return isinstance(scripts, dict) and script_name in scripts
 
 
+def _has_importlinter_config(repo_root: Path) -> bool:
+    if (repo_root / ".importlinter").is_file():
+        return True
+    pyproject = repo_root / "pyproject.toml"
+    if not pyproject.is_file():
+        return False
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    tool_tbl = data.get("tool")
+    return isinstance(tool_tbl, dict) and "importlinter" in tool_tbl
+
+
 def build_static_gates(
     env_info: ToolchainEnv,
     *,
@@ -111,16 +126,29 @@ def build_static_gates(
     root = env_info.repo_root
     cfg = load_guardrails_config(root)
     warnings: list[str] = []
-    gates: list[tuple[str, list[str]]] = [
-        ("ruff-check", [str(env_info.ruff_bin), "check", "."]),
-        ("ruff-format", [str(env_info.ruff_bin), "format", "--check", "."]),
-    ]
+    gates: list[tuple[str, list[str]]] = []
+
+    if env_info.ruff_bin.is_file():
+        gates.append(("ruff-check", [str(env_info.ruff_bin), "check", "."]))
+        gates.append(("ruff-format", [str(env_info.ruff_bin), "format", "--check", "."]))
+    else:
+        warnings.append(
+            f"WARN [static]: {env_info.ruff_bin} absent; skipping ruff-check and ruff-format"
+        )
 
     mypy_targets = resolve_mypy_targets(root, touched_files, pkg_roots=cfg.python_pkg_roots)
     if mypy_targets:
-        gates.append(("mypy", [str(env_info.mypy_bin), "--strict", *mypy_targets]))
+        if env_info.mypy_bin.is_file():
+            gates.append(("mypy", [str(env_info.mypy_bin), "--strict", *mypy_targets]))
+        else:
+            warnings.append(f"WARN [static]: {env_info.mypy_bin} absent; skipping mypy")
 
-    gates.append(("lint-imports", [str(env_info.lint_imports_bin)]))
+    if not _has_importlinter_config(root):
+        warnings.append("WARN [static]: import-linter config absent; skipping lint-imports")
+    elif not env_info.lint_imports_bin.is_file():
+        warnings.append(f"WARN [static]: {env_info.lint_imports_bin} absent; skipping lint-imports")
+    else:
+        gates.append(("lint-imports", [str(env_info.lint_imports_bin)]))
 
     if (root / "scripts" / "export_openapi.py").is_file():
         gates.append(
@@ -135,12 +163,33 @@ def build_static_gates(
             )
         )
 
-    if (root / "scripts" / "check_agent_rules.py").is_file():
-        gates.append(("rules-lint", [str(env_info.python_bin), "scripts/check_agent_rules.py"]))
-
-    if (root / "scripts" / "lint_agent_governance.py").is_file():
+    agents_md = root / "AGENTS.md"
+    if agents_md.exists() or agents_md.is_symlink():
         gates.append(
-            ("governance-lint", [str(env_info.python_bin), "scripts/lint_agent_governance.py"])
+            (
+                "rules-lint",
+                [
+                    str(env_info.python_bin),
+                    "-m",
+                    "eng_guardrails.core.check_agent_rules",
+                    "--root",
+                    str(root),
+                ],
+            )
+        )
+
+    if agents_md.is_file():
+        gates.append(
+            (
+                "governance-lint",
+                [
+                    str(env_info.python_bin),
+                    "-m",
+                    "eng_guardrails.core.lint_agent_governance",
+                    "--root",
+                    str(root),
+                ],
+            )
         )
 
     if (root / "scripts" / "generate_test_fixture_index.py").is_file():
@@ -151,8 +200,13 @@ def build_static_gates(
             )
         )
 
-    if (root / "scripts" / "lint_tests.py").is_file():
-        gates.append(("lint-tests", [str(env_info.python_bin), "scripts/lint_tests.py"]))
+    if (root / "tests").is_dir():
+        gates.append(
+            (
+                "lint-tests",
+                [str(env_info.python_bin), "-m", "eng_guardrails.stacks.python.lint_tests"],
+            )
+        )
 
     for pkg_name in resolve_ts_packages(
         root, touched_files, force_all=no_skip, ts_filters=cfg.ts_package_filters
@@ -227,6 +281,9 @@ def autofix_touched_python(
 ) -> list[str]:
     """Run `ruff format` and `ruff check --fix` on touched Python files without unsafe fixes."""
     if not touched_py:
+        return []
+    if not env_info.ruff_bin.is_file():
+        print(f"WARN [static]: {env_info.ruff_bin} absent; skipping ruff autofix")
         return []
     root = env_info.repo_root
     before = {rel: hash_file_bytes(root / rel) for rel in touched_py}

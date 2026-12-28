@@ -21,8 +21,6 @@ FULL_MYPY_PKGS: tuple[str, ...] = ()
 TS_CODE_EXTS: tuple[str, ...] = (".ts", ".tsx", ".js", ".mjs", ".json", ".css")
 _UI_AUDIT_TEST_SUFFIXES: tuple[str, ...] = ("-audit.test.ts", "-audit.test.tsx")
 PRE_MERGE_OPTIONAL_SCRIPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("rules-lint", "scripts/check_agent_rules.py", ()),
-    ("governance-lint", "scripts/lint_agent_governance.py", ()),
     ("fixture-index", "scripts/generate_test_fixture_index.py", ("--check",)),
     ("implementation-docs", "scripts/check_implementation_docs.py", ()),
     ("openapi-check", "scripts/export_openapi.py", ("--check",)),

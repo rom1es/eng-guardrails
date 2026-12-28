@@ -24,11 +24,7 @@ from eng_guardrails.core.gate_fast_verdict import (
 from eng_guardrails.core.guardrails_config import load_guardrails_config
 from eng_guardrails.core.receipts import compute_worktree_digest
 from eng_guardrails.core.runner_exec import CommandResult
-from eng_guardrails.stacks.python.coverage_gate import (
-    _resolve_branch_touched_files,
-    build_diff_cover_patch,
-)
-from eng_guardrails.stacks.python.static_gates import resolve_ts_packages
+from eng_guardrails.core.stack_adapter import get_stack_adapter
 
 SPINE_SCRIPT_REL = _gate_contracts.SPINE_SCRIPT_REL
 SPINE_WORKSPACE_REL = _gate_contracts.SPINE_WORKSPACE_REL
@@ -87,7 +83,7 @@ def _resolve_pre_merge_coverage_inputs(
     """Resolve `(has_py_changes, effective_cov_xml, patch_path)` identically for plan & run."""
     patch = root / ".agent_check" / "diff_cover.patch"
     has_py = (
-        build_diff_cover_patch(root, out_path=patch, base_rev=base_rev)
+        get_stack_adapter("python").build_diff_cover_patch(root, out_path=patch, base_rev=base_rev)
         if (root / ".git").exists()
         else _has_changed_python_sources(touched_files)
     )
@@ -120,7 +116,7 @@ def _build_gate_plan_impl(
     items: list[tuple[str, list[str], Path | None]] = [
         ("ruff-check", [ruff, "check", "."], env_info.ruff_bin),
         ("ruff-format", [ruff, "format", "--check", "."], env_info.ruff_bin),
-        ("lint-tests", [py, "scripts/lint_tests.py"], root / "scripts/lint_tests.py"),
+        ("lint-tests", [py, "-m", "eng_guardrails.stacks.python.lint_tests"], None),
         ("english-dev-audit", [py, "-m", "pytest", eng, *flags], root / eng),
         ("no-manual-app-state-audit", [py, "-m", "pytest", state, *flags], root / state),
     ]
@@ -144,7 +140,7 @@ def _build_gate_plan_impl(
         norm_touched = [_norm_rel(raw) for raw in touched_files]
         ts_pkgs = _gate_contracts.expand_ts_consumer_packages(
             root,
-            resolve_ts_packages(
+            get_stack_adapter("typescript").resolve_packages(
                 root, norm_touched, force_all=False, ts_filters=cfg.ts_package_filters
             ),
             web_package=cfg.ts_web_package,
@@ -164,6 +160,23 @@ def _build_gate_plan_impl(
         if (root / SPINE_SCRIPT_REL).is_file() and (root / SPINE_WORKSPACE_REL).is_dir():
             spine_cmd = [py, SPINE_SCRIPT_REL, "--workspace", SPINE_WORKSPACE_REL]
             items.append(("lint-spine", spine_cmd, root / SPINE_SCRIPT_REL))
+        agents_md = root / "AGENTS.md"
+        if agents_md.exists() or agents_md.is_symlink():
+            items.append(
+                (
+                    "rules-lint",
+                    [py, "-m", "eng_guardrails.core.check_agent_rules", "--root", str(root)],
+                    None,
+                )
+            )
+        if agents_md.is_file():
+            items.append(
+                (
+                    "governance-lint",
+                    [py, "-m", "eng_guardrails.core.lint_agent_governance", "--root", str(root)],
+                    None,
+                )
+            )
         for gate_name, script_rel, extra in _PRE_MERGE_OPTIONAL_SCRIPTS:
             if skip_docs_site and gate_name == "implementation-docs":
                 continue
@@ -185,8 +198,15 @@ def _build_gate_plan_impl(
                 root, touched_files, coverage_xml_path, base_rev=base_rev
             )
             if has_py_changes and effective_cov_xml is not None:
-                cov_rel = "scripts/agent_check_lib/coverage_gate.py"
-                cov_args = [py, cov_rel, "--xml", str(effective_cov_xml), "--mode", "enforce"]
+                cov_args = [
+                    py,
+                    "-m",
+                    "eng_guardrails.stacks.python.coverage_gate",
+                    "--xml",
+                    str(effective_cov_xml),
+                    "--mode",
+                    "enforce",
+                ]
                 if (root / ".git").exists():
                     cov_args.extend(["--touched-only", "--repo-root", str(root)])
                     if base_rev is not None and base_rev.strip():
@@ -202,7 +222,7 @@ def _build_gate_plan_impl(
                     str(patch_path),
                     f"--fail-under={cfg.diff_cover_min}",
                 ]
-                items.append(("coverage-gate", [*cov_args, "--fail-on-missing"], root / cov_rel))
+                items.append(("coverage-gate", [*cov_args, "--fail-on-missing"], None))
                 items.append(("diff-cover", dc_args, None))
     specs = [GateCheckSpec(n, c, r, timeout_s) for n, c, r in items]
     return specs, has_py_changes, effective_cov_xml
@@ -281,7 +301,7 @@ def run_deterministic_gates(
     if touched_files is not None:
         files = touched_files
     elif base_rev is not None and base_rev.strip() and (root / ".git").exists():
-        files = _resolve_branch_touched_files(root, base_rev=base_rev)
+        files = get_stack_adapter("python").resolve_branch_touched_files(root, base_rev=base_rev)
     else:
         files = detect_changed_files(root)
     sub_env, active_runner = env_info.subprocess_env(), runner or _run_subprocess_with_timeout

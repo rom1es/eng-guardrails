@@ -63,13 +63,17 @@ def _setup_repo(tmp_path: Path) -> tuple[Path, ToolchainEnv]:
     (repo / "apps" / "web" / "src").mkdir(parents=True)
     (repo / "apps" / "web" / "package.json").write_text("{}", encoding="utf-8")
     (repo / "apps" / "web" / "src" / "a.tsx").write_text("export const x = 1;\n", encoding="utf-8")
+    bin_dir = repo / ".venv" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("ruff", "mypy", "lint-imports"):
+        (bin_dir / name).write_text("#!/bin/sh\n", encoding="utf-8")
     env_info = ToolchainEnv(
         repo_root=repo,
         venv_dir=repo / ".venv",
         python_bin=Path("/usr/bin/python3"),
-        ruff_bin=Path("/usr/bin/ruff"),
-        mypy_bin=Path("/usr/bin/mypy"),
-        lint_imports_bin=Path("/usr/bin/lint-imports"),
+        ruff_bin=bin_dir / "ruff",
+        mypy_bin=bin_dir / "mypy",
+        lint_imports_bin=bin_dir / "lint-imports",
         pnpm_bin="pnpm",
         node_bin="node",
         pythonpath=str(repo),
@@ -390,3 +394,28 @@ def test_stage_full_fail_closed_on_infra_errors_and_corrupt_xml_writes_zero_rece
             json.loads(failure_state.read_text(encoding="utf-8"))["failed_check"] == expected_check
         )
         assert not receipts_dir.exists() or list(receipts_dir.glob("*")) == []
+
+
+def test_run_full_vitest_and_docs_warns_when_impl_docs_script_absent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`run_full_vitest_and_docs` emits clean WARN when `check_implementation_docs.py` is absent."""
+    from eng_guardrails.core.bounce import run_full_vitest_and_docs
+
+    repo, env_info = _setup_repo(tmp_path)
+    (repo / "scripts" / "check_implementation_docs.py").unlink()
+    (repo / "package.json").write_text('{"scripts": {}}\n', encoding="utf-8")
+    (repo / ".guardrails.toml").write_text("", encoding="utf-8")
+
+    rc = run_full_vitest_and_docs(
+        env_info,
+        digest="deadbeef",
+        no_skip=True,
+        sub_env={},
+        run_cmd_fn=lambda *_a: CommandResult(0, "", ""),
+    )
+    assert rc == 0
+    assert (
+        "WARN [full]: scripts/check_implementation_docs.py absent; skipping check-impl-docs"
+        in capsys.readouterr().out
+    )

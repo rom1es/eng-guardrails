@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
+from typing import Any
 
 from eng_guardrails.core.bounce import (
     _has_package_script as _has_package_script,
@@ -12,6 +14,7 @@ from eng_guardrails.core.bounce import (
     run_full_vitest_and_docs,
 )
 from eng_guardrails.core.env import ToolchainEnv
+from eng_guardrails.core.gate_contracts import validate_gate_result
 from eng_guardrails.core.guardrails_config import load_guardrails_config
 from eng_guardrails.core.output import format_pass_line, format_skip_line
 from eng_guardrails.core.receipts import (
@@ -32,26 +35,46 @@ from eng_guardrails.core.runner_exec import (
     run_vitest_related,
     run_vitest_suite,
 )
+from eng_guardrails.core.stack_adapter import get_stack_adapter
 from eng_guardrails.core.stage_full_helpers import (
     build_pg18_pytest_args,
     can_skip_stage_full_coverage_bundle,
     write_granular_receipt,
 )
-from eng_guardrails.stacks.python.coverage_gate import (
-    build_diff_cover_patch,
-    cleanup_coverage_artifacts,
-    prepare_coverage_env,
-    resolve_impacted_pg18_tests,
-    run_combined_diff_cover,
-)
-from eng_guardrails.stacks.python.impact import select_impacted_targets
-from eng_guardrails.stacks.python.static_gates import (
-    autofix_touched_python,
-    build_static_gates,
-    validate_gate_result,
-)
 
 _run_cmd = run_cmd
+
+
+def build_diff_cover_patch(repo_root: Path, *, out_path: Path, base_rev: str | None = None) -> bool:
+    """Delegate diff-cover patch generation to the Python stack adapter."""
+    return get_stack_adapter("python").build_diff_cover_patch(
+        repo_root, out_path=out_path, base_rev=base_rev
+    )
+
+
+def resolve_impacted_pg18_tests(repo_root: Path, *, base_rev: str | None = None) -> list[str]:
+    """Delegate impacted integration test selection to the Python stack adapter."""
+    return get_stack_adapter("python").resolve_impacted_integration_tests(
+        repo_root, base_rev=base_rev
+    )
+
+
+def run_combined_diff_cover(
+    env_info: ToolchainEnv,
+    *,
+    run_cmd_fn: Any,
+    cov_env: dict[str, str],
+    base_rev: str | None = None,
+) -> tuple[int, str]:
+    """Delegate combined coverage evaluation to the Python stack adapter."""
+    rc, msg = get_stack_adapter("python").coverage(
+        env_info.repo_root,
+        base_rev=base_rev,
+        env=env_info,
+        run_cmd_fn=run_cmd_fn,
+        cov_env=cov_env,
+    )
+    return int(rc), str(msg)
 
 
 def run_stage_static(
@@ -71,8 +94,9 @@ def run_stage_static(
 
     t0 = time.monotonic()
     sub_env = env_info.subprocess_env()
+    py_adapter = get_stack_adapter("python")
     touched_py = [f for f in touched_files if f.endswith(".py") and (root / f).is_file()]
-    autofixed = autofix_touched_python(env_info, touched_py, sub_env)
+    autofixed = py_adapter.autofix(env_info, touched_py, sub_env)
     if autofixed:
         print(f"AUTOFIXED: {', '.join(autofixed)}")
 
@@ -81,7 +105,7 @@ def run_stage_static(
         print(format_skip_line("static", post_digest))
         return 0
 
-    gates, warnings = build_static_gates(env_info, touched_files=touched_files, no_skip=no_skip)
+    gates, warnings = py_adapter.static(root, files=touched_files, env=env_info, no_skip=no_skip)
     for warn in warnings:
         print(warn)
 
@@ -108,7 +132,7 @@ def run_stage_impact(
 ) -> int:
     """Run Stage 2 (`impact`): selected Python tests + `vitest related`."""
     root = env_info.repo_root
-    plan = select_impacted_targets(root, touched_files=touched_files)
+    plan = get_stack_adapter("python").impact(root, files=touched_files)
     if explain:
         for target, target_reasons in plan.reasons.items():
             print(f"EXPLAIN {target}: {', '.join(target_reasons)}")
@@ -176,9 +200,10 @@ def run_stage_full(
         coverage_xml_path=coverage_xml_path,
     )
 
-    cleanup_coverage_artifacts(root)
+    py_adapter = get_stack_adapter("python")
+    py_adapter.cleanup_coverage_artifacts(root)
     try:
-        cov_env = prepare_coverage_env(root, sub_env)
+        cov_env = py_adapter.prepare_coverage_env(root, sub_env)
         if can_skip_bundle:
             print(format_skip_line("full-unit", digest))
         else:
@@ -263,7 +288,7 @@ def run_stage_full(
                     coverage_xml_path=coverage_xml_path,
                 )
     finally:
-        cleanup_coverage_artifacts(root)
+        py_adapter.cleanup_coverage_artifacts(root)
 
     rc_vd = run_full_vitest_and_docs(
         env_info,

@@ -43,6 +43,8 @@ def _seed_close_repo(
     (repo / ".venv" / "bin").mkdir(parents=True)
     for name in ("python", "ruff", "mypy", "lint-imports"):
         (repo / ".venv" / "bin" / name).write_text("#!/bin/sh\n", encoding="utf-8")
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "check_implementation_docs.py").write_text("# docs\n", encoding="utf-8")
     plan_dir = repo / "docs" / "implementation-artifacts" / "bmad" / "epic-test" / "tickets"
     plan_dir.mkdir(parents=True)
     plan_path = plan_dir / "story-1-sample-plan.md"
@@ -146,7 +148,8 @@ def test_close_story_runs_steps_1_through_8_in_order(
     assert cmds[0] == [str(env_info.ruff_bin), "check", "."]
     assert cmds[1] == [str(env_info.ruff_bin), "format", "--check", "."]
     assert cmds[2][1:] == [
-        "scripts/agent_check.py",
+        "-m",
+        "eng_guardrails.core.agent_check",
         "gate",
         "--profile",
         "pre-merge",
@@ -155,16 +158,18 @@ def test_close_story_runs_steps_1_through_8_in_order(
         "--skip-docs-site",
         "--skip-coverage",
     ]
-    assert cmds[3][1:] == ["scripts/agent_check.py", "budget"]
+    assert cmds[3][1:] == ["-m", "eng_guardrails.core.agent_check", "budget"]
     assert cmds[4][1:] == [
-        "scripts/agent_check.py",
+        "-m",
+        "eng_guardrails.core.agent_check",
         "full",
         "--base-rev",
         "abc1234def5678",  # pragma: allowlist secret
         "--skip-docs-site",
     ]
     assert cmds[5][1:] == [
-        "scripts/agent_check.py",
+        "-m",
+        "eng_guardrails.core.agent_check",
         "gate",
         "--profile",
         "pre-merge",
@@ -174,7 +179,8 @@ def test_close_story_runs_steps_1_through_8_in_order(
         "--reuse-fast-verdict",
     ]
     assert cmds[6][1:] == [
-        "scripts/agent_token_report.py",
+        "-m",
+        "eng_guardrails.core.agent_token_report",
         "--transcripts-dir",
         str(tmp_path / "brain"),
         "--conv",
@@ -184,7 +190,12 @@ def test_close_story_runs_steps_1_through_8_in_order(
         "--output",
         ".agent_check/token_report.json",
     ]
-    assert cmds[7][1:3] == ["scripts/generate_story_tlr.py", "--repo-root"]
+    assert cmds[7][1:5] == [
+        "-m",
+        "eng_guardrails.core.generate_story_tlr",
+        "--repo-root",
+        str(repo),
+    ]
     assert "--story" in cmds[7] and "1" in cmds[7]
     assert "--domain" in cmds[7] and "Governance (feature)" in cmds[7]
     assert "--date" in cmds[7] and "2026-12-11" in cmds[7]
@@ -311,7 +322,8 @@ def test_close_story_forwards_repeated_and_comma_conv_ids(
     )
     assert rc == 0
     assert recorded[6][1:] == [
-        "scripts/agent_token_report.py",
+        "-m",
+        "eng_guardrails.core.agent_token_report",
         "--transcripts-dir",
         str(tmp_path / "brain"),
         *expected_token_tail,
@@ -340,8 +352,9 @@ def test_run_close_story_accepts_comma_conv_string(tmp_path: Path) -> None:
         runner=_fake_runner,
     )
     assert res.passed is True
-    assert recorded[6][1:8] == [
-        "scripts/agent_token_report.py",
+    assert recorded[6][1:9] == [
+        "-m",
+        "eng_guardrails.core.agent_token_report",
         "--transcripts-dir",
         str(tmp_path / "brain"),
         "--conv",
@@ -450,7 +463,13 @@ def test_close_story_skips_full_with_valid_fresh_receipt(
     assert "SKIP [full]: receipt" in capsys.readouterr().out
     assert executed[0][1:] == ["check", "."]
     assert executed[2][1:3] == ["--strict", "packages/sample.py"]
-    assert executed[5][1:5] == ["scripts/agent_check.py", "gate", "--profile", "pre-merge"]
+    assert executed[5][1:6] == [
+        "-m",
+        "eng_guardrails.core.agent_check",
+        "gate",
+        "--profile",
+        "pre-merge",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -485,7 +504,7 @@ def test_close_story_reruns_full_fail_closed(
 
     def _ok(cmd: list[str], _cwd: Path, _env: dict[str, str]) -> CommandResult:
         executed.append(cmd)
-        if cmd[1:3] == ["scripts/agent_check.py", "full"] and reason in {
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"] and reason in {
             "missing_cov",
             "empty_cov",
         }:
@@ -524,7 +543,7 @@ def test_close_story_reruns_full_fail_closed(
         assert res.passed is True and res.steps_executed == 12
     assert len(executed) == 12
     assert executed[2][1:3] == ["--strict", "packages/sample.py"]
-    assert executed[5][1:3] == ["scripts/agent_check.py", "full"]
+    assert executed[5][1:4] == ["-m", "eng_guardrails.core.agent_check", "full"]
     if reason == "missing_cov":
         assert "--no-skip" in executed[5]
 
@@ -605,7 +624,9 @@ def test_close_story_fails_before_full_on_ruff_failure_and_skips_full_on_doc_edi
     )
     assert res_skip.passed is True
     assert res_skip.steps_executed == 11
-    assert not any(cmd[1:3] == ["scripts/agent_check.py", "full"] for cmd in executed)
+    assert not any(
+        cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"] for cmd in executed
+    )
 
 
 def test_close_story_forwards_plan_conv_id_and_never_falls_back_to_story(
@@ -628,7 +649,8 @@ def test_close_story_forwards_plan_conv_id_and_never_falls_back_to_story(
     assert res.passed is True
     token_cmd = executed[6]
     assert token_cmd[1:] == [
-        "scripts/agent_token_report.py",
+        "-m",
+        "eng_guardrails.core.agent_token_report",
         "--transcripts-dir",
         str(tmp_path / "brain"),
         "--conv",
@@ -844,9 +866,13 @@ def test_close_story_defaults_brain_dir_omits_when_absent_and_sanitizes_story(
     )
     assert rc == 0
     assert captured_envs[0]["ENG_GUARDRAILS_TRANSCRIPTS_DIR"] == str(brain_dir)
-    token_cmd = next(c for c in captured_cmds if c[1:] and c[1] == "scripts/agent_token_report.py")
-    assert ["--transcripts-dir", str(brain_dir)] == token_cmd[2:4]
-    tlr_cmd = next(c for c in captured_cmds if c[1:] and c[1] == "scripts/generate_story_tlr.py")
+    token_cmd = next(
+        c for c in captured_cmds if c[1:3] == ["-m", "eng_guardrails.core.agent_token_report"]
+    )
+    assert ["--transcripts-dir", str(brain_dir)] == token_cmd[3:5]
+    tlr_cmd = next(
+        c for c in captured_cmds if c[1:3] == ["-m", "eng_guardrails.core.generate_story_tlr"]
+    )
     assert tlr_cmd[tlr_cmd.index("--story") + 1] == "story-4-foo"
 
     # Absent brain dir omits --transcripts-dir flag and allows missing exec conv
@@ -860,9 +886,13 @@ def test_close_story_defaults_brain_dir_omits_when_absent_and_sanitizes_story(
         runner=_rec,
     )
     assert res.passed is True
-    token_cmd_absent = next(c for c in captured_cmds if c[1] == "scripts/agent_token_report.py")
+    token_cmd_absent = next(
+        c for c in captured_cmds if c[1:3] == ["-m", "eng_guardrails.core.agent_token_report"]
+    )
     assert "--transcripts-dir" not in token_cmd_absent
-    tlr_cmd_absent = next(c for c in captured_cmds if c[1] == "scripts/generate_story_tlr.py")
+    tlr_cmd_absent = next(
+        c for c in captured_cmds if c[1:3] == ["-m", "eng_guardrails.core.generate_story_tlr"]
+    )
     assert "--story" not in tlr_cmd_absent
 
 
@@ -946,7 +976,9 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
         runner=_rec_ok(executed),
     )
     assert res.passed is True
-    full_cmd = next(c for c in executed if c[1:3] == ["scripts/agent_check.py", "full"])
+    full_cmd = next(
+        c for c in executed if c[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"]
+    )
     assert "--no-skip" in full_cmd
 
     # Case 2: coverage.xml disappears after full -> recovery runs full --no-skip before pre-merge
@@ -955,9 +987,9 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
 
     def _drop_cov_in_budget(cmd: list[str], _cwd: Path, _env: dict[str, str]) -> CommandResult:
         executed2.append(cmd)
-        if cmd[1:3] == ["scripts/agent_check.py", "budget"]:
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "budget"]:
             cov2.unlink(missing_ok=True)
-        if cmd[1:3] == ["scripts/agent_check.py", "full"]:
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"]:
             return CommandResult(1, "", "recovery boom")
         return CommandResult(0, "", "")
 
@@ -973,9 +1005,12 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
     )
     assert res_rec_fail.passed is False
     assert res_rec_fail.failed_step == "full-coverage-recovery"
-    assert any(c[1:3] == ["scripts/agent_check.py", "full"] and "--no-skip" in c for c in executed2)
+    assert any(
+        c[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"] and "--no-skip" in c
+        for c in executed2
+    )
     assert not any(
-        c[1:5] == ["scripts/agent_check.py", "gate", "--profile", "pre-merge"]
+        c[1:6] == ["-m", "eng_guardrails.core.agent_check", "gate", "--profile", "pre-merge"]
         and "--skip-coverage" not in c
         for c in executed2
     )
@@ -986,9 +1021,9 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
 
     def _recover_cov_ok(cmd: list[str], _cwd: Path, _env: dict[str, str]) -> CommandResult:
         executed2b.append(cmd)
-        if cmd[1:3] == ["scripts/agent_check.py", "budget"]:
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "budget"]:
             cov2b.unlink(missing_ok=True)
-        if cmd[1:3] == ["scripts/agent_check.py", "full"]:
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"]:
             cov2b.write_text("<coverage/>\n", encoding="utf-8")
         return CommandResult(0, "", "")
 
@@ -1004,10 +1039,12 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
     )
     assert res_rec_ok.passed is True
     assert any(
-        c[1:3] == ["scripts/agent_check.py", "full"] and "--no-skip" in c for c in executed2b
+        c[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"] and "--no-skip" in c
+        for c in executed2b
     )
     assert any(
-        c[1:5] == ["scripts/agent_check.py", "gate", "--profile", "pre-merge"] for c in executed2b
+        c[1:6] == ["-m", "eng_guardrails.core.agent_check", "gate", "--profile", "pre-merge"]
+        for c in executed2b
     )
     assert any(c[-1] == "site:check" for c in executed2b)
 
@@ -1017,7 +1054,7 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
 
     def _recover_no_xml(cmd: list[str], _cwd: Path, _env: dict[str, str]) -> CommandResult:
         executed2c.append(cmd)
-        if cmd[1:3] == ["scripts/agent_check.py", "budget"]:
+        if cmd[1:4] == ["-m", "eng_guardrails.core.agent_check", "budget"]:
             cov2c.unlink(missing_ok=True)
         return CommandResult(0, "", "")
 
@@ -1034,7 +1071,7 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
     assert res_rec_empty.passed is False
     assert res_rec_empty.failed_step == "full-coverage-recovery"
     assert not any(
-        c[1:5] == ["scripts/agent_check.py", "gate", "--profile", "pre-merge"]
+        c[1:6] == ["-m", "eng_guardrails.core.agent_check", "gate", "--profile", "pre-merge"]
         and "--skip-coverage" not in c
         for c in executed2c
     )
@@ -1052,7 +1089,10 @@ def test_close_story_bounce_and_missing_coverage_xml_recovery(tmp_path: Path) ->
         runner=_rec_ok(executed3),
     )
     assert res_nopy.passed is True
-    assert sum(1 for c in executed3 if c[1:3] == ["scripts/agent_check.py", "full"]) == 1
+    assert (
+        sum(1 for c in executed3 if c[1:4] == ["-m", "eng_guardrails.core.agent_check", "full"])
+        == 1
+    )
 
 
 def _write_conv_transcript(brain: Path, conv_id: str, *, with_workflow: bool = False) -> None:
@@ -1099,7 +1139,9 @@ def test_close_story_merges_rotated_closure_worker_env_id_with_explicit_conv(
         runner=_rec_ok(executed),
     )
     assert res.passed is True
-    token_cmd = next(c for c in executed if c[1] == "scripts/agent_token_report.py")
+    token_cmd = next(
+        c for c in executed if c[1:3] == ["-m", "eng_guardrails.core.agent_token_report"]
+    )
     forwarded = [token_cmd[i + 1] for i, tok in enumerate(token_cmd) if tok == "--conv"]
     assert forwarded == [plan_id, impl_id, closure_id]
 
@@ -1136,7 +1178,9 @@ def test_close_story_excludes_ambient_orchestrator_conv_from_token_report(
         runner=_rec_ok(executed),
     )
     assert res.passed is True
-    token_cmd = next(c for c in executed if c[1] == "scripts/agent_token_report.py")
+    token_cmd = next(
+        c for c in executed if c[1:3] == ["-m", "eng_guardrails.core.agent_token_report"]
+    )
     forwarded = [token_cmd[i + 1] for i, tok in enumerate(token_cmd) if tok == "--conv"]
     assert forwarded == [plan_id, impl_id]
     assert orch_id not in forwarded
@@ -1171,3 +1215,28 @@ def test_close_story_rejects_explicit_orchestrator_uuid(tmp_path: Path, field_ta
     assert orch_id in res.message
     assert "orchestrator" in res.message.lower()
     assert executed == []
+
+
+def test_close_story_warns_and_skips_absent_check_implementation_docs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """When `scripts/check_implementation_docs.py` is absent, close-story skips it with WARN."""
+    repo, plan_path, env_info = _seed_close_repo(tmp_path, status="built")
+    (repo / "scripts" / "check_implementation_docs.py").unlink()
+    executed: list[list[str]] = []
+    res = run_close_story(
+        plan_path=plan_path,
+        repo_root=repo,
+        story="1",
+        conv="conv-exec-nodocs",
+        transcripts_dir=str(tmp_path / "no-brain"),
+        env_info=env_info,
+        runner=_rec_ok(executed),
+    )
+    assert res.passed is True
+    assert len(executed) == 10
+    assert not any("check_implementation_docs.py" in " ".join(c) for c in executed)
+    assert (
+        "WARN [close-story]: scripts/check_implementation_docs.py absent; skipping check_docs"
+        in capsys.readouterr().out
+    )

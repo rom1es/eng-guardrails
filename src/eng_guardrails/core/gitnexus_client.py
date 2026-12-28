@@ -24,8 +24,7 @@ from eng_guardrails.core.gitnexus_mcp_http import (
     query_http_endpoint,
     remaining_timeout,
 )
-from eng_guardrails.core.guardrails_config import is_diff_excluded
-from eng_guardrails.stacks.python.tier1_risk import match_tier1_domain
+from eng_guardrails.core.guardrails_config import is_diff_excluded, match_tier1_domain
 
 GITNEXUS_API_URL_ENV = "GITNEXUS_API_URL"
 DEFAULT_TIMEOUT_MS = 500

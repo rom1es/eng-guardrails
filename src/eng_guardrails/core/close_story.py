@@ -167,14 +167,14 @@ def build_close_story_steps(
     resolved_tdir = resolve_close_transcripts_dir(transcripts_dir)
     conv_ids = merge_close_conv_ids(fm, conv, transcripts_dir=resolved_tdir)
 
-    token_cmd = [py, "scripts/agent_token_report.py"]
+    token_cmd = [py, "-m", "eng_guardrails.core.agent_token_report"]
     if resolved_tdir is not None:
         token_cmd.extend(["--transcripts-dir", resolved_tdir])
     for cid in conv_ids:
         token_cmd.extend(["--conv", cid])
     token_cmd.extend(["--format", "json", "--output", ".agent_check/token_report.json"])
 
-    tlr_cmd = [py, "scripts/generate_story_tlr.py", "--repo-root", str(root)]
+    tlr_cmd = [py, "-m", "eng_guardrails.core.generate_story_tlr", "--repo-root", str(root)]
     if explicit_story:
         tlr_cmd.extend(["--story", explicit_story])
     tlr_cmd.extend([
@@ -196,27 +196,29 @@ def build_close_story_steps(
 
     ruff = str(env_info.ruff_bin)
     pre_merge_cmd = [
-        py, "scripts/agent_check.py", "gate", "--profile", "pre-merge",
+        py, "-m", "eng_guardrails.core.agent_check", "gate", "--profile", "pre-merge",
         "--base-rev", base_rev, "--skip-docs-site",
     ]  # fmt: skip
     no_skip_flag = ["--no-skip"] if no_skip else []
     full_cmd = build_full_step_cmd(env_info, base_rev=base_rev, no_skip=no_skip)
     step6_cmd = pre_merge_cmd if no_skip else [*pre_merge_cmd, "--reuse-fast-verdict"]
     fast_prechecks = build_fast_precheck_steps(env_info, base_rev=base_rev)
-    return [
+    steps: list[tuple[str, list[str]]] = [
         ("ruff-check", [ruff, "check", "."]),
         ("ruff-format", [ruff, "format", "--check", "."]),
         *fast_prechecks,
         ("pre-merge-fast", [*pre_merge_cmd, "--skip-coverage"]),
-        ("budget", [py, "scripts/agent_check.py", "budget", *no_skip_flag]),
+        ("budget", [py, "-m", "eng_guardrails.core.agent_check", "budget", *no_skip_flag]),
         ("full", full_cmd),
         ("pre-merge", step6_cmd),
         ("token-report", token_cmd),
         ("generate-tlr", tlr_cmd),
         ("site:sync", [pnpm, "site:sync"]),
-        ("check_docs", [py, "scripts/check_implementation_docs.py"]),
-        ("site:check", [pnpm, "site:check"]),
     ]
+    if (root / "scripts" / "check_implementation_docs.py").is_file():
+        steps.append(("check_docs", [py, "scripts/check_implementation_docs.py"]))
+    steps.append(("site:check", [pnpm, "site:check"]))
+    return steps
 
 
 def run_close_story(
@@ -278,6 +280,10 @@ def run_close_story(
         frontmatter=fm,
         no_skip=no_skip,
     )
+    if not (resolved_root / "scripts" / "check_implementation_docs.py").is_file():
+        print(
+            "WARN [close-story]: scripts/check_implementation_docs.py absent; skipping check_docs"
+        )
     sub_env = active_env.subprocess_env()
     if resolved_tdir is not None:
         sub_env["ENG_GUARDRAILS_TRANSCRIPTS_DIR"] = resolved_tdir

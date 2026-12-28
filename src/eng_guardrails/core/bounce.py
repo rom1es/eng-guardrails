@@ -23,7 +23,14 @@ from eng_guardrails.core.runner_exec import (
     run_pytest_suite,
     run_vitest_suite,
 )
-from eng_guardrails.stacks.python.coverage_gate import resolve_impacted_pg18_tests
+from eng_guardrails.core.stack_adapter import get_stack_adapter
+
+
+def resolve_impacted_pg18_tests(repo_root: Path, *, base_rev: str | None = None) -> list[str]:
+    """Delegate impacted integration test selection to the Python stack adapter."""
+    return get_stack_adapter("python").resolve_impacted_integration_tests(
+        repo_root, base_rev=base_rev
+    )
 
 
 def resolve_junit_test_file(repo_root: Path, test_id: str) -> str | None:
@@ -302,6 +309,8 @@ def run_full_vitest_and_docs(
         closure_checks.append(
             ("check-impl-docs", [str(env_info.python_bin), "scripts/check_implementation_docs.py"])
         )
+    else:
+        print("WARN [full]: scripts/check_implementation_docs.py absent; skipping check-impl-docs")
     if _has_package_script(root, "site:check"):
         closure_checks.append(("site-check", [env_info.pnpm_bin, "site:check"]))
     if closure_checks:

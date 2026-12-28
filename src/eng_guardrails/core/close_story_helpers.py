@@ -12,6 +12,7 @@ from eng_guardrails.core.env import ToolchainEnv
 from eng_guardrails.core.gate_contracts import resolve_gate_mypy_targets
 from eng_guardrails.core.receipts import BounceDecision, evaluate_bounce_rule
 from eng_guardrails.core.runner_exec import CommandResult
+from eng_guardrails.core.stack_adapter import get_stack_adapter
 from eng_guardrails.core.token_discovery import default_transcripts_dir
 from eng_guardrails.core.token_kpi import (
     extract_conv_ids_field,
@@ -19,11 +20,6 @@ from eng_guardrails.core.token_kpi import (
     validate_conv_id_list,
 )
 from eng_guardrails.core.workflow_discovery import extract_run_workflow_windows
-from eng_guardrails.stacks.python.coverage_gate import (
-    _resolve_branch_touched_files,
-    build_diff_cover_patch,
-)
-from eng_guardrails.stacks.python.static_gates import resolve_ts_packages
 
 ORCHESTRATOR_CONV_ENV = "ENG_GUARDRAILS_ORCHESTRATOR_CONV_ID"
 
@@ -225,7 +221,9 @@ def resolve_plan_arg(repo_root: Path, plan_path: Path) -> str:
 def resolve_close_touched_files(repo_root: Path, *, base_rev: str | None) -> list[str]:
     """Return changed worktree and branch files vs `base_rev`, failing open to `[]`."""
     try:
-        return _resolve_branch_touched_files(repo_root, base_rev=base_rev)
+        return get_stack_adapter("python").resolve_branch_touched_files(
+            repo_root, base_rev=base_rev
+        )
     except (OSError, ValueError):
         return []
 
@@ -242,7 +240,9 @@ def build_fast_precheck_steps(
     mypy_targets = resolve_gate_mypy_targets(root, "post-worker", touched, None)
     if mypy_targets:
         steps.append(("mypy", [str(env_info.mypy_bin), "--strict", *mypy_targets]))
-    for pkg_name in resolve_ts_packages(root, touched, force_all=False):
+    for pkg_name in get_stack_adapter("typescript").resolve_packages(
+        root, touched, force_all=False
+    ):
         steps.append(
             (f"ts-typecheck:{pkg_name}", [env_info.pnpm_bin, "--filter", pkg_name, "typecheck"])
         )
@@ -254,7 +254,7 @@ def has_python_diff_vs_base(repo_root: Path, *, base_rev: str) -> bool:
     if not (repo_root / ".git").exists():
         return False
     try:
-        return build_diff_cover_patch(
+        return get_stack_adapter("python").build_diff_cover_patch(
             repo_root,
             out_path=repo_root / ".agent_check" / "diff_cover.patch",
             base_rev=base_rev,
@@ -318,7 +318,8 @@ def build_full_step_cmd(env_info: ToolchainEnv, *, base_rev: str, no_skip: bool)
     """Construct the `agent_check.py full` CLI invocation for `close-story`."""
     cmd = [
         str(env_info.python_bin),
-        "scripts/agent_check.py",
+        "-m",
+        "eng_guardrails.core.agent_check",
         "full",
         "--base-rev",
         base_rev,

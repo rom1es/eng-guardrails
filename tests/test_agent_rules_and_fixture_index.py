@@ -120,6 +120,7 @@ def test_rules_lint_passes_valid_and_detects_oversize_includes_cycles_and_dupes(
 def test_static_gates_wires_rules_lint_and_fixture_index_and_receipts_hash_scripts(
     tmp_path: Path,
 ) -> None:
+    (tmp_path / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
     (tmp_path / "scripts" / "agent_check_lib").mkdir(parents=True)
     (tmp_path / "scripts" / "agent_check.py").write_text("# cli\n", encoding="utf-8")
     (tmp_path / "scripts" / "agent_check_lib" / "__init__.py").write_text("", encoding="utf-8")
@@ -145,10 +146,15 @@ def test_static_gates_wires_rules_lint_and_fixture_index_and_receipts_hash_scrip
         pythonpath=str(tmp_path),
     )
     gates, _ = build_static_gates(env_info, touched_files=[], no_skip=False)
-    names = [name for name, _ in gates]
-    assert "rules-lint" in names
-    assert "governance-lint" in names
-    assert "fixture-index" in names
+    gate_map = dict(gates)
+    assert "rules-lint" in gate_map
+    assert gate_map["rules-lint"][1:3] == ["-m", "eng_guardrails.core.check_agent_rules"]
+    assert "governance-lint" in gate_map
+    assert gate_map["governance-lint"][1:3] == [
+        "-m",
+        "eng_guardrails.core.lint_agent_governance",
+    ]
+    assert "fixture-index" in gate_map
 
     d1 = compute_worktree_digest(tmp_path, env_info, node_version="v22.0.0")
     (tmp_path / "scripts" / "check_agent_rules.py").write_text("# rules v2\n", encoding="utf-8")
