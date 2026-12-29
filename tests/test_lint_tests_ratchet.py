@@ -498,3 +498,64 @@ def test_no_throw_invariant_marker_allows_reasoned_cases_and_rejects_abuse(tmp_p
     rc_mocks, mock_lines = run_ratchet(repo, ratchet, strict=False, diff_text="")
     assert rc_mocks == 1
     assert any("[over-mocked]" in ln and "test_too_many_mocks" in ln for ln in mock_lines)
+
+
+def test_lint_tests_scoped_files_filters_untouched_over_mocked_violations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, ratchet = _init_mini_repo(tmp_path)
+    legacy = repo / "tests" / "unit" / "test_legacy_overmocked.py"
+    legacy.write_text(
+        "from unittest.mock import MagicMock\n\n"
+        "def test_legacy() -> None:\n"
+        + "".join(f"    m{i} = MagicMock()\n" for i in range(4))
+        + "    assert m0 is not None\n",
+        encoding="utf-8",
+    )
+    clean = repo / "tests" / "unit" / "test_clean.py"
+    clean.write_text("def test_clean() -> None:\n    assert 1 + 1 == 2\n", encoding="utf-8")
+    bad = repo / "tests" / "unit" / "test_bad.py"
+    bad.write_text(
+        "from unittest.mock import MagicMock\n\n"
+        "def test_bad() -> None:\n"
+        + "".join(f"    m{i} = MagicMock()\n" for i in range(4))
+        + "    assert m0 is not None\n",
+        encoding="utf-8",
+    )
+
+    # Full-repo scan fails on untouched legacy violation
+    rc_full, lines_full = run_ratchet(repo, ratchet, strict=True, diff_text="")
+    assert rc_full == 1
+    assert any("test_legacy_overmocked.py" in ln for ln in lines_full)
+
+    # Scoped to clean file passes and ignores untouched legacy file
+    rc_clean, lines_clean = run_ratchet(
+        repo, ratchet, strict=True, diff_text="", files=["tests/unit/test_clean.py"]
+    )
+    assert rc_clean == 0
+    assert any("0 scoped violations" in ln for ln in lines_clean)
+
+    # Scoped to bad file reports only bad file
+    rc_bad, lines_bad = run_ratchet(
+        repo, ratchet, strict=True, diff_text="", files=["./tests/unit/test_bad.py"]
+    )
+    assert rc_bad == 1
+    assert any("test_bad.py" in ln for ln in lines_bad)
+    assert not any("test_legacy_overmocked.py" in ln for ln in lines_bad)
+
+    # Scoped to empty file list passes
+    rc_empty, _ = run_ratchet(repo, ratchet, strict=True, diff_text="", files=[])
+    assert rc_empty == 0
+
+    # CLI `--files` invocation passes when scoped to clean file
+    monkeypatch.setattr("eng_guardrails.stacks.python.lint_tests.resolve_repo_root", lambda: repo)
+    monkeypatch.setattr(
+        "eng_guardrails.stacks.python.lint_tests.collect_git_test_diff", lambda _r: ""
+    )
+    assert (
+        lint_tests_main(["--ratchet-file", str(ratchet), "--files", "tests/unit/test_clean.py"])
+        == 0
+    )
+    assert (
+        lint_tests_main(["--ratchet-file", str(ratchet), "--files", "tests/unit/test_bad.py"]) == 1
+    )

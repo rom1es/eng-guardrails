@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Any
 
 MODEL_CATALOG_ENV_VAR = "ENG_GUARDRAILS_MODEL_CATALOG"
-DEFAULT_MODEL_CATALOG_PATH = (
-    Path.cwd() / ".agents" / "skills" / "bmad" / "assets" / "model-catalog.toml"
-)
+_DEFAULT_CATALOG_REL = Path(".agents") / "skills" / "bmad" / "assets" / "model-catalog.toml"
+DEFAULT_MODEL_CATALOG_PATH = Path.cwd() / _DEFAULT_CATALOG_REL
 
 CATALOG_TIERS: tuple[str, ...] = ("router", "quick", "standard", "deep")
 TIER_ORDER: tuple[str, ...] = ("router", "quick", "standard", "deep", "unknown")
@@ -125,6 +124,19 @@ def _build_sorted_entries(pairs: list[tuple[str, str]]) -> tuple[CatalogModelEnt
     return tuple(sorted(built, key=lambda entry: len(entry.tokens), reverse=True))
 
 
+def _merge_with_fallback(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Append built-in fallback families missing from an implicit workspace catalog."""
+    seen_tokens = {tokenize_model_id(mid) for mid, _ in pairs}
+    return [
+        *pairs,
+        *(
+            (fb_id, fb_tier)
+            for fb_id, fb_tier in FALLBACK_MODEL_CATALOG
+            if tokenize_model_id(fb_id) not in seen_tokens
+        ),
+    ]
+
+
 def resolve_model_catalog_path(
     catalog_path: Path | None = None, *, repo_root: Path | None = None
 ) -> Path | None:
@@ -141,7 +153,8 @@ def resolve_model_catalog_path(
         if cfg_path:
             p = Path(cfg_path)
             return p if p.is_absolute() else (repo_root / p)
-    return DEFAULT_MODEL_CATALOG_PATH
+        return repo_root / _DEFAULT_CATALOG_REL
+    return Path.cwd() / _DEFAULT_CATALOG_REL
 
 
 def load_model_catalog_entries(
@@ -162,7 +175,8 @@ def load_model_catalog_entries(
                 if model_id and tier in CATALOG_TIERS:
                     pairs.append((model_id, tier))
             if pairs:
-                return _build_sorted_entries(pairs)
+                merged = pairs if catalog_path is not None else _merge_with_fallback(pairs)
+                return _build_sorted_entries(merged)
     return _build_sorted_entries(list(FALLBACK_MODEL_CATALOG))
 
 

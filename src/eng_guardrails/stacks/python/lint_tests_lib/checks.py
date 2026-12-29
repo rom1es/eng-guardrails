@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 from eng_guardrails.core.guardrails_config import load_guardrails_config
@@ -12,7 +13,24 @@ from eng_guardrails.core.guardrails_config import load_guardrails_config
 _EXCLUDED_STORY_PARTS: frozenset[str] = frozenset(
     {"__pycache__", "node_modules", ".venv", "dist", "generated", ".git"}
 )
-STORY_OR_EPIC_FILE_RE = re.compile(r"(?:(?<!hi)story|epic)", re.IGNORECASE)
+_NON_PROD_TOP_DIRS: frozenset[str] = frozenset(
+    {
+        "tests",
+        "test",
+        "scripts",
+        "docs",
+        "build",
+        "dist",
+        "node_modules",
+        "__pycache__",
+        "htmlcov",
+        "site",
+        "bmad-module",
+        "skills",
+        "plugin",
+    }
+)
+STORY_OR_EPIC_FILE_RE = re.compile(r"^test_story_", re.IGNORECASE)
 
 FAKE_SQL_CLASS_NAMES: frozenset[str] = frozenset(
     {"FakeSqlEngine", "_FakeEngine", "FakeSqlResult", "_FakeSqlResult"}
@@ -108,7 +126,7 @@ def check_fake_sql_engines(repo_root: Path, allowlist: set[str]) -> list[str]:
 
 
 def find_story_test_files(repo_root: Path, *, roots: tuple[str, ...] | None = None) -> list[str]:
-    """Return sorted case-insensitive `*story*`/`*epic*` paths across configured roots."""
+    """Return sorted case-insensitive `^test_story_` paths across configured roots."""
     scan_roots = (
         roots
         if roots is not None
@@ -132,13 +150,70 @@ def find_story_test_files(repo_root: Path, *, roots: tuple[str, ...] | None = No
 def check_legacy_story_test_files(
     repo_root: Path, allowlist: set[str], *, roots: tuple[str, ...] | None = None
 ) -> list[str]:
-    """Fail on any `*story*`/`*epic*` file beyond `allowlist`."""
+    """Fail on any `^test_story_` file (case-insensitive) beyond `allowlist`."""
     current = find_story_test_files(repo_root, roots=roots)
     return [rel for rel in current if rel not in allowlist]
 
 
+def resolve_prod_py_roots(repo_root: Path) -> tuple[str, ...]:
+    """Resolve production Python source directories from config or repository layout."""
+    cfg = load_guardrails_config(repo_root)
+    if cfg.lint_tests.prod_py_roots:
+        return cfg.lint_tests.prod_py_roots
+    if cfg.python_src_roots:
+        return cfg.python_src_roots
+    if cfg.python_pkg_roots:
+        return cfg.python_pkg_roots
+
+    found: list[str] = []
+
+    def _add(rel: str) -> None:
+        cleaned = rel.strip().replace("\\", "/")
+        while cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        cleaned = cleaned.strip("/")
+        if not cleaned or cleaned == "." or cleaned in found:
+            return
+        if (repo_root / cleaned).is_dir():
+            found.append(cleaned)
+
+    pyproject = repo_root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            data = {}
+        pkg_dir = data.get("tool", {}).get("setuptools", {}).get("package-dir")
+        if isinstance(pkg_dir, dict) and isinstance(pkg_dir.get(""), str):
+            _add(pkg_dir[""])
+
+    if (repo_root / "src").is_dir():
+        _add("src")
+
+    for base in ("apps", "packages"):
+        base_dir = repo_root / base
+        if not base_dir.is_dir():
+            continue
+        for child in sorted(base_dir.iterdir()):
+            if child.is_dir() and (child / "src").is_dir():
+                _add(f"{base}/{child.name}/src")
+
+    if not found:
+        for child in sorted(repo_root.iterdir()):
+            if (
+                child.is_dir()
+                and not child.name.startswith(".")
+                and child.name not in _NON_PROD_TOP_DIRS
+                and (child / "__init__.py").is_file()
+            ):
+                _add(child.name)
+
+    return tuple(found)
+
+
 def _count_lines_in_roots(repo_root: Path, rel_dirs: tuple[str, ...], exts: tuple[str, ...]) -> int:
     total = 0
+    excluded = {"node_modules", "__pycache__", ".venv", "generated", "build", "dist", ".git"}
     for rel_dir in rel_dirs:
         base = repo_root / rel_dir
         if not base.is_dir():
@@ -146,9 +221,7 @@ def _count_lines_in_roots(repo_root: Path, rel_dirs: tuple[str, ...], exts: tupl
         for p in base.rglob("*"):
             if not p.is_file() or p.suffix not in exts:
                 continue
-            if any(
-                part in {"node_modules", "__pycache__", ".venv", "generated"} for part in p.parts
-            ):
+            if any(part in excluded for part in p.parts):
                 continue
             try:
                 total += len(p.read_text(encoding="utf-8", errors="replace").splitlines())
@@ -160,7 +233,8 @@ def _count_lines_in_roots(repo_root: Path, rel_dirs: tuple[str, ...], exts: tupl
 def compute_proportionality_report(repo_root: Path) -> tuple[int, int, float]:
     """Return `(test_loc, prod_loc, ratio)` as a non-blocking test-to-code metric."""
     lt = load_guardrails_config(repo_root).lint_tests
-    prod_loc = _count_lines_in_roots(repo_root, lt.prod_py_roots, (".py",)) + _count_lines_in_roots(
+    prod_py_roots = resolve_prod_py_roots(repo_root)
+    prod_loc = _count_lines_in_roots(repo_root, prod_py_roots, (".py",)) + _count_lines_in_roots(
         repo_root, lt.prod_ts_roots, (".ts", ".tsx")
     )
     ts_test_loc = _count_lines_in_roots(repo_root, lt.ts_test_roots, (".ts", ".tsx"))

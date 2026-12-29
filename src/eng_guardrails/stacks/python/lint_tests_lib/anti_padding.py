@@ -78,7 +78,12 @@ MOCK_ATTR_PROBES: frozenset[str] = frozenset(
     {"call_count", "called", "await_count", "call_args", "call_args_list"}
 )
 ASSERT_CALL_NAMES: frozenset[str] = frozenset({"raises", "warns", "fail", "xfail"})
-COV_PADDING_FILE_RE = re.compile(r"_(?:cov|coverage)(?:_|\.)")
+COV_PADDING_FILE_RE = re.compile(
+    r"(?:^test_.+_(?:cov|coverage)\.py$"
+    r"|_(?:cov|coverage)_(?:padding|boost|suite|branches|fill)(?:_|\.py$)"
+    r"|_extra_(?:cov|coverage)(?:_|\.py$))",
+    re.IGNORECASE,
+)
 COV_PADDING_FUNC_RE = re.compile(r"(?:for_\d+_coverage|for_coverage|coverage_branches)")
 
 
@@ -226,7 +231,7 @@ def find_over_mocked_tests(
 
 
 def find_coverage_padding_entries(repo_root: Path) -> list[str]:
-    """Return sorted coverage-padding filenames (`*_cov*`/`*_coverage*`) and test IDs."""
+    """Return sorted coverage-padding filenames and padding-named test IDs."""
     flagged: list[str] = []
     for path in _iter_python_test_files(repo_root):
         rel = path.relative_to(repo_root).as_posix()
@@ -263,7 +268,7 @@ def check_over_mocked_tests(
 
 
 def check_coverage_padding_entries(repo_root: Path, allowlist: set[str]) -> list[str]:
-    """Fail on any new `*_cov*`/`*_coverage*` file or `for_90_coverage` test."""
+    """Fail on any new coverage-padding filename or `for_90_coverage`-style test."""
     return [entry for entry in find_coverage_padding_entries(repo_root) if entry not in allowlist]
 
 

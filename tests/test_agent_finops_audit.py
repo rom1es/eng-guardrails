@@ -1319,3 +1319,65 @@ def test_orchestrator_overhead_breakout_and_tlr_isolation(tmp_path: Path) -> Non
     assert orch_id in err
     assert filter_ambient_worker_conv_ids(orch_id, transcripts_dir=tmp_path) == []
     assert filter_ambient_worker_conv_ids(story_id, transcripts_dir=tmp_path) == [story_id]
+
+
+def test_partial_kv_cache_cliff_detection_and_rendering(tmp_path: Path) -> None:
+    from eng_guardrails.core.token_parser import classify_kv_cache_cliff_kind
+
+    assert classify_kv_cache_cliff_kind(61_534, 21_348, turn_number=1) is None
+    assert classify_kv_cache_cliff_kind(29_999, 10_000, turn_number=2) is None
+    assert classify_kv_cache_cliff_kind(30_000, 30_000, turn_number=2) is None
+    assert classify_kv_cache_cliff_kind(30_000, 29_999, turn_number=2) == "partial"
+    assert classify_kv_cache_cliff_kind(61_534, 21_348, turn_number=2) == "partial"
+    assert classify_kv_cache_cliff_kind(25_000, 0, turn_number=2) == "full"
+
+    records = [
+        _turn(1, "16:50:00", "gemini-4-neon-high", 20_000, 0, 200, []),
+        # Full 0%-hit cliff from model switch
+        _turn(2, "16:50:20", "gemini-helium-high", 40_000, 0, 200, []),
+        # Normal warm turn
+        _turn(3, "16:50:30", "gemini-helium-high", 3_000, 77_000, 100, []),
+        # Below partial threshold (fresh < 30k, hit < 50%)
+        _turn(4, "16:50:40", "gemini-helium-high", 29_999, 30_000, 100, []),
+        # Async wakeup partial drop mirroring S83 (61,534 fresh / 21,348 cached -> 25.8% hit)
+        {
+            "step_index": 82,
+            "type": "SYSTEM_MESSAGE",
+            "created_at": "2026-12-29T16:53:59Z",
+            "content": "sender=conv-partial/task-80 done",
+        },
+        _turn(83, "16:53:59", "gemini-helium-high", 61_534, 21_348, 258, [_cmd("echo gate")]),
+    ]
+    tp = _write_jsonl(
+        tmp_path / "conv-partial" / ".system_generated" / "logs" / "transcript_full.jsonl",
+        records,
+    )
+    bundle = agent_finops_audit.build_audit_bundle(
+        files=[tp],
+        cost_cfg=CostModelConfig(),
+        scope={"reproduce_command": "audit partial"},
+        db_path=None,
+        tlr_dir=None,
+    )
+    tel = bundle["telemetry"]
+    assert tel["kv_cache_cliff_count"] == 2
+    assert tel["partial_kv_cache_cliff_count"] == 1
+    assert bundle["cliffs"]["count"] == 2
+    assert bundle["cliffs"]["full_count"] == 1
+    assert bundle["cliffs"]["partial_count"] == 1
+
+    events = {ev["step_index"]: ev for ev in bundle["cliffs"]["events"]}
+    assert events[2]["cliff_kind"] == "full"
+    assert events[83]["cliff_kind"] == "partial"
+    assert events[83]["trigger_category"] == "async_task_wakeup_cold_miss"
+    assert sum(ev["excess_wtu"] for ev in bundle["cliffs"]["events"]) == pytest.approx(
+        tel["cliff_excess_wtu"], abs=0.05
+    )
+
+    md = format_audit_markdown(bundle)
+    assert "#### Exact KV-Cache Cliffs (2 total (1 partial)," in md
+    assert "| `conv-par` | S83 | `partial` | `async_task_wakeup_cold_miss`" in md
+    assert "| `conv-par` | S2 | `full` | `model_switch_plan_to_exec`" in md
+    assert "1 partial" in next(
+        r["observed"] for r in bundle["compliance"] if r["control"] == "KV-cache cliffs"
+    )

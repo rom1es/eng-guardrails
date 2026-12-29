@@ -273,6 +273,7 @@ def evaluate_wave3_compliance(
     chains = int(report.get("shell_and_chain_count", 0))
     raw_grep = int(report.get("raw_grep_or_rg_count", 0))
     cliffs = int(report.get("kv_cache_cliff_count", 0))
+    partial_cliffs = int(report.get("partial_kv_cache_cliff_count", 0))
     cliff_wtu = float(report.get("cliff_excess_wtu", 0.0))
     unrec = list(report.get("unrecognized_models") or [])
     inversions = int(report.get("step_index_inversions", 0))
@@ -364,7 +365,8 @@ def evaluate_wave3_compliance(
         _row(
             "KV-cache cliffs",
             "0 cliffs",
-            f"{cliffs} cliffs ({cliff_wtu:,.0f} excess WtU)",
+            f"{cliffs} cliffs ({cliff_wtu:,.0f} excess WtU"
+            f"{f', {partial_cliffs} partial' if partial_cliffs > 0 else ''})",
             "PASS" if cliffs == 0 else "WARN",
         ),
         build_close_story_compliance_row(close_runs, stories_count),

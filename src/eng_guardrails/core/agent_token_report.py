@@ -165,15 +165,12 @@ def aggregate_reports(
         tier_raw[tier] = tier_raw.get(tier, 0.0) + raw_units
         total_weighted_raw += raw_units
         model_breakdown[model] = {
-            "tier": tier,
-            "turns": sum(s.model_turns.get(model, 0) for s in stats_list),
-            "fresh_input_tokens": m_fresh,
-            "cached_input_tokens": m_cached,
+            "tier": tier, "turns": sum(s.model_turns.get(model, 0) for s in stats_list),
+            "fresh_input_tokens": m_fresh, "cached_input_tokens": m_cached,
             "total_input_tokens": m_total,
             "cache_hit_rate": round(m_cached / m_total, 4) if m_total else 0.0,
-            "output_tokens": m_output,
-            "weighted_cost_units": round(raw_units, 2),
-        }
+            "output_tokens": m_output, "weighted_cost_units": round(raw_units, 2),
+        }  # fmt: skip
 
     for model, raw_units in raw_by_model.items():
         share = (raw_units / total_weighted_raw) * 100.0 if total_weighted_raw > 0 else 0.0
@@ -217,6 +214,7 @@ def aggregate_reports(
         "generated_full_read_count": sum(s.generated_full_read_count for s in stats_list),
         "r_read_02_full_read_count": sum(s.r_read_02_full_read_count for s in stats_list),
         "kv_cache_cliff_count": sum(s.kv_cache_cliff_count for s in stats_list),
+        "partial_kv_cache_cliff_count": sum(s.partial_kv_cache_cliff_count for s in stats_list),
         "cliff_excess_wtu": round(cliff_excess_raw, 2),
         "shell_and_chain_count": sum(s.shell_and_chain_count for s in stats_list),
         "raw_grep_or_rg_count": sum(s.raw_grep_or_rg_count for s in stats_list),

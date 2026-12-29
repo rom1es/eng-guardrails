@@ -204,6 +204,8 @@ def build_audit_bundle(
         "per_conversation": per_conv_rows,
         "cliffs": {
             "count": len(cliff_events),
+            "full_count": sum(1 for ev in cliff_events if ev.get("cliff_kind", "full") == "full"),
+            "partial_count": sum(1 for ev in cliff_events if ev.get("cliff_kind") == "partial"),
             "by_category": cliff_by_cat,
             "events": cliff_events[:15],
         },

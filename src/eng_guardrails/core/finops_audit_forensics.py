@@ -31,9 +31,8 @@ from eng_guardrails.core.guardrails_schema import FinOpsBaselines as FinOpsBasel
 from eng_guardrails.core.token_discovery import _conv_id_from_path
 from eng_guardrails.core.token_kpi import extract_record_timestamp, first_val
 from eng_guardrails.core.token_parser import (
-    KV_CLIFF_FRESH_MIN,
-    KV_CLIFF_MAX_HIT_RATE,
     _is_llm_turn_record,
+    classify_kv_cache_cliff_kind,
     extract_tokens,
     extract_tool_calls,
     is_async_task_wakeup_message,
@@ -198,14 +197,9 @@ def analyze_transcript_forensics(
         if ts is not None:
             last_ts = ts
 
-        is_cliff = (
-            turns > 1
-            and total_in > 0
-            and fresh >= KV_CLIFF_FRESH_MIN
-            and (cached / total_in) < KV_CLIFF_MAX_HIT_RATE
-        )
+        cliff_kind = classify_kv_cache_cliff_kind(fresh, cached, turn_number=turns)
         cliff_trigger: str | None = None
-        if is_cliff:
+        if cliff_kind is not None:
             since_epm = (turns - last_exit_plan_turn) if last_exit_plan_turn is not None else None
             trigger = _classify_cliff_trigger(
                 prev_model=prev_model,
@@ -224,6 +218,7 @@ def analyze_transcript_forensics(
                     "conv_id": cid,
                     "step_index": step_idx,
                     "turn_number": turns,
+                    "cliff_kind": cliff_kind,
                     "prev_model": prev_model or "none",
                     "model": model,
                     "tier": tier,

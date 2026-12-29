@@ -66,7 +66,24 @@ R_READ_02_PATH_RE = re.compile(
 )
 KV_CLIFF_FRESH_MIN = 25_000
 KV_CLIFF_MAX_HIT_RATE = 0.20
+KV_PARTIAL_CLIFF_FRESH_MIN = 30_000
+KV_PARTIAL_CLIFF_MAX_HIT_RATE = 0.50
 KV_IDLE_TTL_GAP_SECONDS = 300.0
+
+
+def classify_kv_cache_cliff_kind(fresh: int, cached: int, *, turn_number: int) -> str | None:
+    """Return `'full'` for cold/near-cold cliffs, `'partial'` for partial drops, else `None`."""
+    total_in = fresh + cached
+    if turn_number <= 1 or total_in <= 0:
+        return None
+    hit_rate = cached / total_in
+    if fresh >= KV_CLIFF_FRESH_MIN and hit_rate < KV_CLIFF_MAX_HIT_RATE:
+        return "full"
+    if fresh >= KV_PARTIAL_CLIFF_FRESH_MIN and hit_rate < KV_PARTIAL_CLIFF_MAX_HIT_RATE:
+        return "partial"
+    return None
+
+
 ASYNC_TASK_WAKEUP_SENDER_RE = re.compile(r"\bsender=[^\s/]+/task-[^\s\]>\"']+", re.IGNORECASE)
 SHELL_AND_CHAIN_RE = re.compile(r"\s&&\s")
 RAW_GREP_RG_RE = re.compile(r"(?:^|[;&]\s*)(?:(?:e|f)?grep\b|rg\b)")
@@ -104,6 +121,7 @@ class ConversationStats:
     r_read_02_full_read_count: int = 0
     read_paths: set[str] = field(default_factory=set)
     kv_cache_cliff_count: int = 0
+    partial_kv_cache_cliff_count: int = 0
     async_task_wakeup_cliff_count: int = 0
     shell_and_chain_count: int = 0
     raw_grep_or_rg_count: int = 0
@@ -280,12 +298,11 @@ def analyze_transcript(jsonl_path: Path) -> ConversationStats:
         if ts is not None:
             last_llm_ts = ts
         stats.peak_context_tokens = max(stats.peak_context_tokens, fresh + cached)
-        if (
-            stats.turns > 1
-            and fresh >= KV_CLIFF_FRESH_MIN
-            and cached / (fresh + cached) < KV_CLIFF_MAX_HIT_RATE
-        ):
+        cliff_kind = classify_kv_cache_cliff_kind(fresh, cached, turn_number=stats.turns)
+        if cliff_kind is not None:
             stats.kv_cache_cliff_count += 1
+            if cliff_kind == "partial":
+                stats.partial_kv_cache_cliff_count += 1
             stats.model_cliff_fresh_input_tokens[model] += fresh
             since_epm = (
                 (stats.turns - last_exit_plan_turn) if last_exit_plan_turn is not None else None

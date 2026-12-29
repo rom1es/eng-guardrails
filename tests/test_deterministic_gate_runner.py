@@ -713,3 +713,122 @@ def test_gate_plan_uses_native_entrypoints_without_host_scripts(tmp_path: Path) 
         "eng_guardrails.stacks.python.coverage_gate",
     ]
     assert specs["coverage-gate"].required_path is None
+
+
+def test_post_worker_lint_tests_scoping_with_and_without_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`post-worker` scopes `lint-tests` to touched test files; `pre-merge`/`static` stay full."""
+    from eng_guardrails.stacks.python.static_gates import build_static_gates
+
+    repo, env_info = _make_gate_repo(tmp_path)
+    (repo / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (repo / "tests" / "unit" / "test_mod.py").write_text(
+        "def test_ok() -> None:\n    assert True\n", encoding="utf-8"
+    )
+
+    # 1. post-worker + scoped_files + touched test & source -> --files test_mod.py
+    plan_scoped = {
+        s.name: s
+        for s in build_gate_plan(
+            env_info,
+            profile="post-worker",
+            touched_files=["packages/app-core/src/mod.py", "tests/unit/test_mod.py"],
+            scoped_files=True,
+        )
+    }
+    assert plan_scoped["lint-tests"].command[1:] == [
+        "-m",
+        "eng_guardrails.stacks.python.lint_tests",
+        "--files",
+        "tests/unit/test_mod.py",
+    ]
+
+    # 2. post-worker + scoped_files + source only -> lint-tests skipped
+    plan_no_tests = {
+        s.name: s
+        for s in build_gate_plan(
+            env_info,
+            profile="post-worker",
+            touched_files=["packages/app-core/src/mod.py"],
+            scoped_files=True,
+        )
+    }
+    assert "lint-tests" not in plan_no_tests
+
+    # 3. post-worker without scoped_files (omitted --files) -> full-repo lint-tests
+    plan_unscoped = {
+        s.name: s
+        for s in build_gate_plan(
+            env_info,
+            profile="post-worker",
+            touched_files=["packages/app-core/src/mod.py", "tests/unit/test_mod.py"],
+            scoped_files=False,
+        )
+    }
+    assert plan_unscoped["lint-tests"].command[1:] == [
+        "-m",
+        "eng_guardrails.stacks.python.lint_tests",
+    ]
+
+    # 4. pre-merge with scoped_files=True -> full-repo lint-tests
+    plan_pre_merge = {
+        s.name: s
+        for s in build_gate_plan(
+            env_info,
+            profile="pre-merge",
+            touched_files=["packages/app-core/src/mod.py", "tests/unit/test_mod.py"],
+            scoped_files=True,
+        )
+    }
+    assert plan_pre_merge["lint-tests"].command[1:] == [
+        "-m",
+        "eng_guardrails.stacks.python.lint_tests",
+    ]
+
+    # 5. static stage -> full-repo lint-tests
+    static_gates, _ = build_static_gates(
+        env_info, touched_files=["packages/app-core/src/mod.py"], no_skip=False
+    )
+    static_lt = next(cmd for name, cmd in static_gates if name == "lint-tests")
+    assert static_lt[1:] == ["-m", "eng_guardrails.stacks.python.lint_tests"]
+
+    # 6. CLI `gate --profile post-worker --files ...` forwards scoped_files=True
+    captured_cmds: list[list[str]] = []
+    monkeypatch.setattr(
+        "eng_guardrails.core.agent_check.resolve_toolchain_env", lambda _r: env_info
+    )
+    monkeypatch.setattr(
+        "eng_guardrails.core.gate_runner._run_subprocess_with_timeout",
+        lambda cmd, *_a: captured_cmds.append(cmd) or _ok_gate_result(cmd),
+    )
+    rc = cli_main(
+        [
+            "gate",
+            "--profile",
+            "post-worker",
+            "--files",
+            "packages/app-core/src/mod.py",
+            "tests/unit/test_mod.py",
+            "--verdict-out",
+            str(tmp_path / "v_scoped.json"),
+        ]
+    )
+    assert rc == 0
+    lt_cmd = next(c for c in captured_cmds if "eng_guardrails.stacks.python.lint_tests" in c)
+    assert lt_cmd[-2:] == ["--files", "tests/unit/test_mod.py"]
+
+    captured_cmds.clear()
+    rc_src = cli_main(
+        [
+            "gate",
+            "--profile",
+            "post-worker",
+            "--files",
+            "packages/app-core/src/mod.py",
+            "--verdict-out",
+            str(tmp_path / "v_src_only.json"),
+        ]
+    )
+    assert rc_src == 0
+    assert not any("eng_guardrails.stacks.python.lint_tests" in c for c in captured_cmds)

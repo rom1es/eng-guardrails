@@ -280,6 +280,49 @@ def execute_gate_spec(
         return _mk(127, mis=True, msg=str(exc))
 
 
+def resolve_gate_lint_tests_targets(touched_files: list[str], *, e2e_dir: str = "") -> list[str]:
+    """Return sorted repo-relative test file paths from `touched_files` for scoped `lint-tests`."""
+    e2e_prefix = f"{e2e_dir.rstrip('/')}/" if e2e_dir.strip() else ""
+    targets: set[str] = set()
+    for raw in touched_files:
+        rel = _norm_rel(raw)
+        if not rel:
+            continue
+        name = Path(rel).name
+        is_py_test = rel.endswith(".py") and (
+            rel.startswith("tests/") or "/tests/" in rel or name.startswith("test_")
+        )
+        is_ts_test = rel.endswith((".ts", ".tsx")) and (
+            "/__tests__/" in rel
+            or "/e2e/" in rel
+            or rel.startswith("e2e/")
+            or (bool(e2e_prefix) and rel.startswith(e2e_prefix))
+            or ".test." in name
+            or ".spec." in name
+        )
+        if is_py_test or is_ts_test:
+            targets.add(rel)
+    return sorted(targets)
+
+
+def build_lint_tests_gate_item(
+    py: str,
+    *,
+    profile: str,
+    touched_files: list[str],
+    scoped_files: bool,
+    e2e_dir: str = "",
+) -> tuple[str, list[str], Path | None] | None:
+    """Build scoped `lint-tests` spec for `post-worker`/`post-fixer` `--files`, or full-repo."""
+    base_cmd = [py, "-m", "eng_guardrails.stacks.python.lint_tests"]
+    if scoped_files and profile in {"post-worker", "post-fixer"}:
+        targets = resolve_gate_lint_tests_targets(touched_files, e2e_dir=e2e_dir)
+        if not targets:
+            return None
+        return ("lint-tests", [*base_cmd, "--files", *targets], None)
+    return ("lint-tests", base_cmd, None)
+
+
 def resolve_ui_audit_test_files(
     repo_root: Path,
     touched_files: list[str],

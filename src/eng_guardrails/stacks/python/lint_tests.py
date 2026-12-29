@@ -12,9 +12,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
+from eng_guardrails.core.changes import normalize_rel_posix_path
 from eng_guardrails.core.env import resolve_repo_root
 
 _REPO_ROOT = resolve_repo_root()
@@ -110,6 +113,49 @@ def generate_baseline(repo_root: Path, ratchet_path: Path) -> dict[str, list[str
     return payload
 
 
+def _normalize_scoped_files(repo_root: Path, files: Sequence[str]) -> set[str]:
+    """Normalize explicit `--files` entries into repo-relative POSIX paths."""
+    root_resolved = repo_root.resolve()
+    scoped: set[str] = set()
+    for raw in files:
+        for part in raw.split(","):
+            trimmed = part.strip()
+            if not trimmed:
+                continue
+            cand = Path(trimmed)
+            if cand.is_absolute():
+                try:
+                    rel = cand.resolve().relative_to(root_resolved).as_posix()
+                except ValueError:
+                    rel = normalize_rel_posix_path(trimmed)
+            else:
+                rel = normalize_rel_posix_path(trimmed)
+            if rel:
+                scoped.add(rel)
+    return scoped
+
+
+def _filter_scoped(entries: list[str], scoped: set[str] | None, mode: str = "dc") -> list[str]:
+    """Filter violation entries to those belonging to `scoped` when scoping is active."""
+    if scoped is None:
+        return entries
+    kept: list[str] = []
+    for e in entries:
+        if mode == "exact":
+            rel = e
+        elif mode == "colon":
+            rel = e.split(":", 1)[0]
+        elif mode == "q":
+            if not e.startswith("Unregistered ") or ": " not in e:
+                continue
+            rel = e.split(": ", 1)[1].split("::", 1)[0]
+        else:
+            rel = e.split("::", 1)[0]
+        if rel in scoped:
+            kept.append(e)
+    return kept
+
+
 def run_ratchet(
     repo_root: Path,
     ratchet_path: Path,
@@ -118,92 +164,116 @@ def run_ratchet(
     diff_text: str | None = None,
     quarantine_path: Path | None = None,
     today: date | None = None,
+    files: Sequence[str] | None = None,
 ) -> tuple[int, list[str]]:
     """Execute all anti-bloat, anti-padding & security checks; return `(rc, lines)`."""
+    scoped = _normalize_scoped_files(repo_root, files) if files is not None else None
+    if scoped is not None and not scoped:
+        return 0, [
+            "INFO [lint-tests] scoped: files=0",
+            "PASS [lint-tests]: 0 scoped violations (no files in scope)",
+        ]
+    has_py = scoped is None or any(f.endswith(".py") for f in scoped)
+    has_unit_py = scoped is None or any(
+        f.startswith("tests/unit/") and f.endswith(".py") for f in scoped
+    )
+    has_ts = scoped is None or any(f.endswith((".ts", ".tsx")) for f in scoped)
     cfg = load_ratchet_config(ratchet_path)
     failures: list[str] = []
+    fake_sql_al = set() if strict else set(cfg["fake_sql_engine_files"])
+    consol_al = set(cfg["mutmut_verified_consolidations"])
+    redun_al = consol_al if strict else set(cfg["redundancy_audit_exempt_files"]) | consol_al
 
-    fake_sql_allowlist = set() if strict else set(cfg["fake_sql_engine_files"])
-    consolidation_allowlist = set(cfg["mutmut_verified_consolidations"])
-    redundancy_allowlist = (
-        consolidation_allowlist
-        if strict
-        else set(cfg["redundancy_audit_exempt_files"]) | consolidation_allowlist
+    def _add(entries: list[str], prefix: str, mode: str = "dc") -> None:
+        failures.extend(f"{prefix}{e}" for e in _filter_scoped(entries, scoped, mode))
+
+    if has_unit_py:
+        _add(
+            check_fake_sql_engines(repo_root, fake_sql_al),
+            "[fake-sql] New fake SQL engine in tests/unit: ",
+            "exact",
+        )
+    _add(
+        check_legacy_story_test_files(repo_root, set(cfg["legacy_story_test_files"])),
+        "[story-filename] New test_story_* file forbidden (use @pytest.mark.story): ",
+        "exact",
+    )
+    eff_diff = collect_git_test_diff(repo_root) if diff_text is None else diff_text
+    _add(
+        check_removed_assertions(
+            eff_diff, redundancy_audit_allowlist=redun_al, repo_root=repo_root
+        ),
+        "[removed-assert] ",
+        "colon",
+    )
+    if has_py:
+        lt = load_guardrails_config(repo_root).lint_tests
+        _add(
+            check_unguarded_routes(repo_root, set(cfg["unguarded_routes_allowlist"])),
+            "[unguarded-route] Missing workspace/run access guard: ",
+            "colon",
+        )
+        _add(
+            check_no_assertion_tests(repo_root, set(cfg["no_assertion_tests_allowlist"])),
+            "[no-assertion] Python test lacks assertions: ",
+        )
+        _add(
+            check_invalid_no_throw_invariant_markers(repo_root),
+            "[no-throw-marker] Invalid @pytest.mark.no_throw_invariant: ",
+        )
+        _add(
+            check_over_mocked_tests(
+                repo_root,
+                set(cfg["over_mocked_tests_allowlist"]),
+                min_mocks=lt.min_mocks,
+                mock_ratio=lt.mock_ratio,
+            ),
+            f"[over-mocked] Python test violates mock ratio "
+            f"(>= {lt.min_mocks} mocks, ratio >= {lt.mock_ratio}): ",
+        )
+        _add(
+            check_tautological_mock_tests(
+                repo_root,
+                set(cfg["tautological_mock_tests_allowlist"]),
+                min_mocks=lt.min_tautological_mocks or MIN_TAUTOLOGICAL_MOCKS,
+            ),
+            f"[tautological-mock] Python test mocks >= {lt.min_tautological_mocks} deps "
+            f"with mock-only assertions: ",
+        )
+        _add(
+            check_coverage_padding_entries(repo_root, set(cfg["coverage_padding_allowlist"])),
+            "[coverage-padding] Coverage-padding test/file forbidden: ",
+        )
+        _add(
+            check_fast_suite_app_violations(repo_root, set(cfg["fast_suite_create_app_allowlist"])),
+            "[fast-suite-app] Use root `seeded_test_app` fixture instead of "
+            "create_app()/lazy-app/app.openapi(): ",
+        )
+    if has_ts:
+        new_waits, dot_only = check_e2e_hygiene(
+            repo_root, set(cfg["e2e_wait_for_timeout_allowlist"])
+        )
+        _add(new_waits, "[e2e-sleep] waitForTimeout() forbidden in Playwright E2E: ", "exact")
+        _add(dot_only, "[e2e-only] .only() forbidden in Playwright E2E: ", "exact")
+        _add(
+            check_e2e_untracked_skips(repo_root, set(cfg["e2e_untracked_skip_allowlist"])),
+            "[e2e-skip] Untracked .skip()/.fixme() forbidden in Playwright E2E "
+            "(add TODO(<key>) or ACTION_ITEM-<id>): ",
+            "exact",
+        )
+    _add(
+        check_test_quarantine(repo_root, quarantine_path=quarantine_path, today=today),
+        "[quarantine] ",
+        "q",
     )
 
-    for rel in check_fake_sql_engines(repo_root, fake_sql_allowlist):
-        failures.append(f"[fake-sql] New fake SQL engine in tests/unit: {rel}")
-
-    for rel in check_legacy_story_test_files(repo_root, set(cfg["legacy_story_test_files"])):
-        failures.append(
-            f"[story-filename] New test_story_* file forbidden (use @pytest.mark.story): {rel}"
-        )
-
-    effective_diff = collect_git_test_diff(repo_root) if diff_text is None else diff_text
-    for msg in check_removed_assertions(
-        effective_diff,
-        redundancy_audit_allowlist=redundancy_allowlist,
-        repo_root=repo_root,
-    ):
-        failures.append(f"[removed-assert] {msg}")
-
-    for entry in check_unguarded_routes(repo_root, set(cfg["unguarded_routes_allowlist"])):
-        failures.append(f"[unguarded-route] Missing workspace/run access guard: {entry}")
-
-    for entry in check_no_assertion_tests(repo_root, set(cfg["no_assertion_tests_allowlist"])):
-        failures.append(f"[no-assertion] Python test lacks assertions: {entry}")
-
-    for entry in check_invalid_no_throw_invariant_markers(repo_root):
-        failures.append(f"[no-throw-marker] Invalid @pytest.mark.no_throw_invariant: {entry}")
-
-    guardrails = load_guardrails_config(repo_root)
-    lt = guardrails.lint_tests
-    for entry in check_over_mocked_tests(
-        repo_root,
-        set(cfg["over_mocked_tests_allowlist"]),
-        min_mocks=lt.min_mocks,
-        mock_ratio=lt.mock_ratio,
-    ):
-        failures.append(
-            f"[over-mocked] Python test violates mock ratio "
-            f"(>= {lt.min_mocks} mocks, ratio >= {lt.mock_ratio}): {entry}"
-        )
-
-    for entry in check_tautological_mock_tests(
-        repo_root,
-        set(cfg["tautological_mock_tests_allowlist"]),
-        min_mocks=lt.min_tautological_mocks or MIN_TAUTOLOGICAL_MOCKS,
-    ):
-        failures.append(
-            f"[tautological-mock] Python test mocks >= {lt.min_tautological_mocks} deps "
-            f"with mock-only assertions: {entry}"
-        )
-
-    for entry in check_coverage_padding_entries(repo_root, set(cfg["coverage_padding_allowlist"])):
-        failures.append(f"[coverage-padding] Coverage-padding test/file forbidden: {entry}")
-
-    new_waits, dot_only = check_e2e_hygiene(repo_root, set(cfg["e2e_wait_for_timeout_allowlist"]))
-    for rel in new_waits:
-        failures.append(f"[e2e-sleep] waitForTimeout() forbidden in Playwright E2E: {rel}")
-    for rel in dot_only:
-        failures.append(f"[e2e-only] .only() forbidden in Playwright E2E: {rel}")
-    new_e2e_skips = check_e2e_untracked_skips(repo_root, set(cfg["e2e_untracked_skip_allowlist"]))
-    for rel in new_e2e_skips:
-        failures.append(
-            f"[e2e-skip] Untracked .skip()/.fixme() forbidden in Playwright E2E "
-            f"(add TODO(<key>) or ACTION_ITEM-<id>): {rel}"
-        )
-
-    for entry in check_fast_suite_app_violations(
-        repo_root, set(cfg["fast_suite_create_app_allowlist"])
-    ):
-        failures.append(
-            f"[fast-suite-app] Use root `seeded_test_app` fixture instead of "
-            f"create_app()/lazy-app/app.openapi(): {entry}"
-        )
-
-    for entry in check_test_quarantine(repo_root, quarantine_path=quarantine_path, today=today):
-        failures.append(f"[quarantine] {entry}")
+    if scoped is not None:
+        lines = [f"INFO [lint-tests] scoped: files={len(scoped)}"]
+        if failures:
+            lines.extend(f"FAIL [lint-tests] {f}" for f in failures)
+            return 1, lines
+        lines.append(f"PASS [lint-tests]: 0 scoped violations ({len(scoped)} file(s))")
+        return 0, lines
 
     test_loc, prod_loc, ratio = compute_proportionality_report(repo_root)
     lines = [
@@ -213,12 +283,10 @@ def run_ratchet(
     if failures:
         lines.extend(f"FAIL [lint-tests] {f}" for f in failures)
         return 1, lines
-
     mode_label = "strict" if strict else "ratchet"
     lines.append(
         f"PASS [lint-tests]: 0 {mode_label} violations "
-        f"(allowlists: fake_sql={len(fake_sql_allowlist)}, "
-        f"consolidations={len(consolidation_allowlist)}, "
+        f"(allowlists: fake_sql={len(fake_sql_al)}, consolidations={len(consol_al)}, "
         f"story_files={len(cfg['legacy_story_test_files'])}, "
         f"no_assert={len(cfg['no_assertion_tests_allowlist'])}, "
         f"over_mocked={len(cfg['over_mocked_tests_allowlist'])}, "
@@ -262,6 +330,9 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=f"Optional path to quarantine registry JSON (default: {DEFAULT_QUARANTINE_PATH})",
     )
+    parser.add_argument(
+        "--files", nargs="+", default=None, help="Optional explicit file list to scope lint checks."
+    )
     args = parser.parse_args(argv)
     repo_root = resolve_repo_root()
     ratchet_path = (
@@ -286,15 +357,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     strict_mode = bool(args.strict or not args.ratchet)
+    ratchet_kwargs: dict[str, Any] = {"strict": strict_mode}
     if args.quarantine_file is not None:
-        q_path = (
+        ratchet_kwargs["quarantine_path"] = (
             args.quarantine_file
             if args.quarantine_file.is_absolute()
             else repo_root / args.quarantine_file
         )
-        rc, lines = run_ratchet(repo_root, ratchet_path, strict=strict_mode, quarantine_path=q_path)
-    else:
-        rc, lines = run_ratchet(repo_root, ratchet_path, strict=strict_mode)
+    if args.files is not None:
+        ratchet_kwargs["files"] = args.files
+    rc, lines = run_ratchet(repo_root, ratchet_path, **ratchet_kwargs)
     for ln in lines:
         print(ln)
     return rc

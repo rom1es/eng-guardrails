@@ -332,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
             gate_kwargs["reuse_fast_verdict"] = True
         if args.no_skip:
             gate_kwargs["no_skip"] = True
+        if args.files:
+            gate_kwargs["scoped_files"] = True
         try:
             verdict = run_deterministic_gates(env_info, **gate_kwargs)
         except ValueError as exc:

@@ -8,12 +8,14 @@ __all__ = [
     "check_removed_assertions",
     "check_unguarded_routes",
     "compute_proportionality_report",
+    "resolve_prod_py_roots",
 ]
 
 from eng_guardrails.stacks.python.lint_tests_lib.checks import (
     check_fake_sql_engines,
     check_legacy_story_test_files,
     compute_proportionality_report,
+    resolve_prod_py_roots,
 )
 from eng_guardrails.stacks.python.lint_tests_lib.diff_and_routes import (
     check_removed_assertions,

@@ -105,6 +105,7 @@ def _build_gate_plan_impl(
     base_rev: str | None = None,
     skip_docs_site: bool = False,
     skip_coverage: bool = False,
+    scoped_files: bool = False,
 ) -> tuple[list[GateCheckSpec], bool, Path | None]:
     if profile not in VALID_GATE_PROFILES:
         raise ValueError(f"Unsupported gate profile: {profile!r}")
@@ -116,10 +117,18 @@ def _build_gate_plan_impl(
     items: list[tuple[str, list[str], Path | None]] = [
         ("ruff-check", [ruff, "check", "."], env_info.ruff_bin),
         ("ruff-format", [ruff, "format", "--check", "."], env_info.ruff_bin),
-        ("lint-tests", [py, "-m", "eng_guardrails.stacks.python.lint_tests"], None),
         ("english-dev-audit", [py, "-m", "pytest", eng, *flags], root / eng),
         ("no-manual-app-state-audit", [py, "-m", "pytest", state, *flags], root / state),
     ]
+    lt_item = _gate_contracts.build_lint_tests_gate_item(
+        py,
+        profile=profile,
+        touched_files=touched_files,
+        scoped_files=scoped_files,
+        e2e_dir=cfg.lint_tests.e2e_dir or cfg.e2e_dir,
+    )
+    if lt_item is not None:
+        items.insert(2, lt_item)
     if mypy_targets := _resolve_gate_mypy_targets(
         root, profile, touched_files, extra_mypy_targets, pkg_roots=cfg.python_pkg_roots
     ):
@@ -199,14 +208,9 @@ def _build_gate_plan_impl(
             )
             if has_py_changes and effective_cov_xml is not None:
                 cov_args = [
-                    py,
-                    "-m",
-                    "eng_guardrails.stacks.python.coverage_gate",
-                    "--xml",
-                    str(effective_cov_xml),
-                    "--mode",
-                    "enforce",
-                ]
+                    py, "-m", "eng_guardrails.stacks.python.coverage_gate",
+                    "--xml", str(effective_cov_xml), "--mode", "enforce",
+                ]  # fmt: skip
                 if (root / ".git").exists():
                     cov_args.extend(["--touched-only", "--repo-root", str(root)])
                     if base_rev is not None and base_rev.strip():
@@ -214,14 +218,9 @@ def _build_gate_plan_impl(
                 if touched_files:
                     cov_args.extend(["--touched-files", *touched_files])
                 dc_args = [
-                    py,
-                    "-m",
-                    "diff_cover.diff_cover_tool",
-                    str(effective_cov_xml),
-                    "--diff-file",
-                    str(patch_path),
-                    f"--fail-under={cfg.diff_cover_min}",
-                ]
+                    py, "-m", "diff_cover.diff_cover_tool", str(effective_cov_xml),
+                    "--diff-file", str(patch_path), f"--fail-under={cfg.diff_cover_min}",
+                ]  # fmt: skip
                 items.append(("coverage-gate", [*cov_args, "--fail-on-missing"], None))
                 items.append(("diff-cover", dc_args, None))
     specs = [GateCheckSpec(n, c, r, timeout_s) for n, c, r in items]
@@ -239,13 +238,14 @@ def build_gate_plan(
     base_rev: str | None = None,
     skip_docs_site: bool = False,
     skip_coverage: bool = False,
+    scoped_files: bool = False,
 ) -> list[GateCheckSpec]:
     """Build deterministic gate execution plan for `post-worker`, `post-fixer`, or `pre-merge`."""
     specs, _has_py, _eff_xml = _build_gate_plan_impl(
         env_info, profile=profile, touched_files=touched_files,
         coverage_xml_path=coverage_xml_path, extra_mypy_targets=extra_mypy_targets,
         timeout_s=timeout_s, base_rev=base_rev, skip_docs_site=skip_docs_site,
-        skip_coverage=skip_coverage,
+        skip_coverage=skip_coverage, scoped_files=scoped_files,
     )  # fmt: skip
     return specs
 
@@ -294,6 +294,7 @@ def run_deterministic_gates(
     story_id: str | None = None,
     reuse_fast_verdict: bool = False,
     no_skip: bool = False,
+    scoped_files: bool = False,
 ) -> GateVerdict:
     """Execute deterministic gate checks independently of worker claims and write verdict JSON."""
     root = env_info.repo_root
@@ -318,6 +319,7 @@ def run_deterministic_gates(
         base_rev=base_rev,
         skip_docs_site=skip_docs_site,
         skip_coverage=skip_coverage,
+        scoped_files=scoped_files,
     )
     norm_base_rev = (base_rev or "").strip()
     is_pre = profile == "pre-merge"

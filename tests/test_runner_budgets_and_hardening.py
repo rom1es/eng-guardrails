@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from eng_guardrails.core.bounce import resolve_junit_test_file
+from eng_guardrails.core.bounce import execute_bounce_plan, resolve_junit_test_file
 from eng_guardrails.core.budgets import (
     BudgetConfig,
     check_raw_suite_budget,
@@ -17,6 +17,7 @@ from eng_guardrails.core.budgets import (
     parse_slow_unit_tests,
 )
 from eng_guardrails.core.env import ToolchainEnv
+from eng_guardrails.core.output import parse_pytest_junitxml
 from eng_guardrails.core.receipts import (
     BounceDecision,
     evaluate_bounce_rule,
@@ -154,39 +155,45 @@ def test_minor2_pg18_bounce_falls_back_to_junit_failed_tests_when_impact_empty(
     pg_file = repo / "tests" / "integration" / "test_pg_sample.py"
     pg_file.parent.mkdir(parents=True)
     pg_file.write_text("def test_pg(): assert True\n", encoding="utf-8")
-
-    with patch(
-        "eng_guardrails.core.receipts.snapshot_dirty_hashes",
-        return_value=("h1", {"a": "1"}, {}),
+    for args in (
+        ["git", "init"],
+        ["git", "config", "user.email", "ci@example.invalid"],
+        ["git", "config", "user.name", "Sample CI"],
+        ["git", "add", "."],
+        ["git", "commit", "-m", "init"],
     ):
-        record_failure_state(
-            repo,
-            stage="full-pg18",
-            failed_check="pytest:tests/integration",
-            failed_tests=["tests.integration.test_pg_sample::test_pg"],
-        )
-
+        subprocess.run(args, cwd=repo, check=True, capture_output=True)
+    junit_xml = tmp_path / "pg18_junit.xml"
+    junit_xml.write_text(
+        '<testsuite><testcase classname="tests.integration.test_pg_sample" name="test_pg">'
+        '<failure message="pg boom">AssertionError: pg boom</failure>'
+        "</testcase></testsuite>\n",
+        encoding="utf-8",
+    )
+    failed_ids, _ = parse_pytest_junitxml(junit_xml)
+    assert failed_ids == ["tests.integration.test_pg_sample::test_pg"]
+    record_failure_state(
+        repo, stage="full-pg18", failed_check="pytest:tests/integration", failed_tests=failed_ids
+    )
+    (repo / "packages" / "app-core" / "src" / "m.py").write_text("x = 2\n", encoding="utf-8")
+    plan = evaluate_bounce_rule(repo)
+    assert plan.mode == BounceDecision.STAGE1_STAGE2_AND_FAILED
+    assert resolve_impacted_pg18_tests(repo) == []
     ran_targets: list[list[str]] = []
 
     def fake_pg_pytest(_env, *, stage, check_key, targets, **_kw):  # type: ignore[no-untyped-def]
         ran_targets.append(list(targets))
         return 0, f"PASS [{stage}]"
 
-    with (
-        patch("eng_guardrails.core.stages.run_stage_static", return_value=0),
-        patch("eng_guardrails.core.stages.run_stage_impact", return_value=0),
-        patch("eng_guardrails.core.bounce.resolve_impacted_pg18_tests", return_value=[]),
-        patch("eng_guardrails.core.stages.run_pytest_suite", side_effect=fake_pg_pytest),
-        patch(
-            "eng_guardrails.core.receipts.snapshot_dirty_hashes",
-            return_value=("h1", {"a": "2"}, {}),
-        ),
-    ):
-        rc = run_with_bounce(
-            env_info, stage="full", touched_files=[], no_skip=False, maxfail=None, explain=False
-        )
+    rc = execute_bounce_plan(
+        env_info, plan, touched_files=[], no_skip=False, maxfail=None, explain=False,
+        scoped_files=False, run_static_fn=lambda *_a, **_kw: 0,
+        run_impact_fn=lambda *_a, **_kw: 0, run_full_fn=lambda *_a, **_kw: 1,
+        run_pytest_fn=fake_pg_pytest,
+    )
     assert rc == 0
     assert ran_targets == [["tests/integration/test_pg_sample.py"]]
+    assert not (repo / ".agent_check" / "state" / "last_failure.json").exists()
 
 
 def test_major3_diff_cover_patch_includes_new_untracked_directory_py_files(tmp_path: Path) -> None:

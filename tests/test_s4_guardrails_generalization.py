@@ -139,6 +139,8 @@ def test_req14_bl19_mock_ratio_cov_padding_and_story_epic_roots(tmp_path: Path) 
     assert COV_PADDING_FILE_RE.search("test_auth_coverage_suite.py") is not None
     assert COV_PADDING_FILE_RE.search("test_auth_cov.py") is not None
     assert COV_PADDING_FILE_RE.search("test_auth_coverage.py") is not None
+    assert COV_PADDING_FILE_RE.search("test_coverage_gate_base_rev.py") is None
+    assert COV_PADDING_FILE_RE.search("test_stage3_coverage_and_impact_recall.py") is None
 
     repo = tmp_path / "bl19"
     (repo / "tests" / "unit").mkdir(parents=True)
@@ -168,13 +170,25 @@ def test_req14_bl19_mock_ratio_cov_padding_and_story_epic_roots(tmp_path: Path) 
     (repo / "tests" / "unit" / "test_history_view.py").write_text(
         "def test_ok():\n    assert 1 == 1\n", encoding="utf-8"
     )
+    (repo / "tests" / "unit" / "test_close_story.py").write_text(
+        "def test_ok():\n    assert 1 == 1\n", encoding="utf-8"
+    )
     (repo / "apps" / "web" / "src" / "epicSetup.ts").write_text("export {};\n", encoding="utf-8")
     (repo / "packages" / "ui" / "StoryHelper.tsx").write_text("export {};\n", encoding="utf-8")
+    (repo / "apps" / "web" / "src" / "test_story_1_setup.ts").write_text(
+        "export {};\n", encoding="utf-8"
+    )
+    (repo / "packages" / "ui" / "test_story_2_helper.tsx").write_text(
+        "export {};\n", encoding="utf-8"
+    )
 
     assert find_over_mocked_tests(repo) == ["tests/unit/test_over_mock.py::test_ratio_bad"]
     assert "tests/unit/test_foo_coverage_suite.py" in find_coverage_padding_entries(repo)
     story_hits = find_story_test_files(repo)
-    assert story_hits == ["apps/web/src/epicSetup.ts", "packages/ui/StoryHelper.tsx"]
+    assert story_hits == [
+        "apps/web/src/test_story_1_setup.ts",
+        "packages/ui/test_story_2_helper.tsx",
+    ]
 
 
 def test_req15_finops_baselines_model_catalog_and_transcript_adapter(tmp_path: Path) -> None:

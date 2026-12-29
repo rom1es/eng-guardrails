@@ -165,7 +165,12 @@ def test_fallback_model_catalog_loads_and_classifies_all_entries(tmp_path: Path)
     [
         ("gemini-4-neon-high", "standard"),
         ("gemini-4-hydrogen-high", "quick"),
+        ("gemini-helium", "quick"),
+        ("gemini-helium-low", "quick"),
+        ("gemini-helium-medium", "quick"),
         ("gemini-helium-high", "quick"),
+        ("gemini-4-helium-high", "quick"),
+        ("google/gemini-helium-high", "quick"),
         ("gemini-4-hydrogen-tiered-xhigh", "deep"),
         ("gemini-4-neon-xhigh", "deep"),
         ("gemini-4-hydrogen-tiered-high", "quick"),
@@ -269,7 +274,8 @@ def test_kv_cache_cliff_and_shell_hygiene_telemetry_in_json_and_markdown(
         tdir / "conv-hygiene" / "transcript.jsonl",
         [
             _planner(m, fresh=80_000, cached=0, out=100),  # Turn 1 cold start: not cliff
-            _planner(m, fresh=50_000, cached=12_500, out=100),  # hit rate == 0.20: not cliff
+            _planner(m, fresh=25_000, cached=6_250, out=100),  # hit == 0.20, fresh < 30k: ok
+            _planner(m, fresh=30_000, cached=30_000, out=100),  # hit == 0.50: not partial cliff
             _planner(m, fresh=24_999, cached=0, out=100),  # fresh < 25k: not cliff
             _planner(m, fresh=43_393, cached=0, out=100),  # sub-50k cold handoff cliff
             p(m, 60_000, 5_000, "run_command", "pytest -q && ruff check"),  # cliff + &&
@@ -428,3 +434,55 @@ def test_kpi_reused_worker_isolated_signals(
     assert (st_b.parent_message_turns, st_b.has_reused_turn_gap) == (2, False)
     assert report_main(["--transcripts-dir", str(tdir), "--conv", s_b, "--format", "json"]) == 0
     assert json.loads(capsys.readouterr().out)["reused_worker_session_count"] == 1
+
+
+def test_stale_workspace_model_catalog_merges_fallback_for_gemini_helium(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from eng_guardrails.core import agent_finops_audit
+
+    catalog_file = tmp_path / ".agents" / "skills" / "bmad" / "assets" / "model-catalog.toml"
+    catalog_file.parent.mkdir(parents=True, exist_ok=True)
+    catalog_file.write_text(
+        '[[models]]\nid = "gemini-neon"\ntier = "standard"\n\n'
+        '[[models]]\nid = "gemini-hydrogen"\ntier = "quick"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ENG_GUARDRAILS_MODEL_CATALOG", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    cfg = CostModelConfig(catalog_entries=load_model_catalog_entries())
+    assert classify_model_tier("gemini-helium-high", cfg) == "quick"
+    assert classify_model_tier("gemini-helium-medium", cfg) == "quick"
+    assert classify_model_tier("gemini-helium-low", cfg) == "quick"
+
+    tp = tmp_path / "brain" / "conv-helium" / "transcript.jsonl"
+    _write_jsonl(
+        tp,
+        [
+            _planner("gemini-helium-high", fresh=10_000, cached=20_000, out=50),
+            _planner("gemini-4-neon-high", fresh=5_000, cached=25_000, out=50),
+        ],
+    )
+    bundle = agent_finops_audit.build_audit_bundle(
+        files=[tp],
+        cost_cfg=cfg,
+        scope={"reproduce_command": "audit helium"},
+        db_path=None,
+        tlr_dir=None,
+    )
+    assert bundle["telemetry"]["unrecognized_models"] == []
+    assert bundle["telemetry"]["model_breakdown"]["gemini-helium-high"]["tier"] == "quick"
+    unrec_row = next(r for r in bundle["compliance"] if r["control"] == "Unrecognized models")
+    assert unrec_row["verdict"] == "PASS"
+    assert not any(
+        a["kind"] == "unrecognized_model" for a in bundle["forensics_summary"]["anomalies"]
+    )
+
+    # Explicit workspace override for gemini-helium still wins over fallback
+    catalog_file.write_text(
+        '[[models]]\nid = "gemini-helium"\ntier = "standard"\n',
+        encoding="utf-8",
+    )
+    override_cfg = CostModelConfig(catalog_entries=load_model_catalog_entries())
+    assert classify_model_tier("gemini-helium-high", override_cfg) == "standard"

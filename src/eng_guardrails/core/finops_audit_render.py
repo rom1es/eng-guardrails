@@ -98,21 +98,26 @@ def format_audit_markdown(bundle: dict[str, Any]) -> str:
 
     cliffs = bundle["cliffs"]
     if cliffs["count"] > 0:
+        partial_cnt = int(cliffs.get("partial_count", 0))
+        partial_note = f" ({partial_cnt} partial)" if partial_cnt > 0 else ""
         lines.extend(
             [
                 "",
-                f"#### Exact KV-Cache Cliffs ({cliffs['count']} total, "
+                f"#### Exact KV-Cache Cliffs ({cliffs['count']} total{partial_note}, "
                 f"`{tel['cliff_excess_wtu']:,.0f}` excess WtU)",
-                "| Conv | Step | Trigger | Transition | Fresh In | Hit % | Gap (s) | Excess WtU |",
-                "| :--- | ---: | :--- | :--- | ---: | ---: | ---: | ---: |",
+                "| Conv | Step | Kind | Trigger | Transition | Fresh In | Hit % | Gap (s) "
+                "| Excess WtU |",
+                "| :--- | ---: | :--- | :--- | :--- | ---: | ---: | ---: | ---: |",
             ]
         )
         for ev in cliffs["events"][:10]:
             gap = "-" if ev["idle_gap_s"] is None else f"{ev['idle_gap_s']:.0f}"
+            kind = str(ev.get("cliff_kind") or "full")
             lines.append(
-                f"| `{ev['conv_id'][:8]}` | S{ev['step_index']} | `{ev['trigger_category']}` "
-                f"| `{ev['prev_model']}` -> `{ev['model']}` | {ev['fresh_input']:,} "
-                f"| {ev['cache_hit_rate'] * 100:.1f}% | {gap} | {ev['excess_wtu']:,.0f} |"
+                f"| `{ev['conv_id'][:8]}` | S{ev['step_index']} | `{kind}` "
+                f"| `{ev['trigger_category']}` | `{ev['prev_model']}` -> `{ev['model']}` "
+                f"| {ev['fresh_input']:,} | {ev['cache_hit_rate'] * 100:.1f}% "
+                f"| {gap} | {ev['excess_wtu']:,.0f} |"
             )
 
     fs = bundle["forensics_summary"]
