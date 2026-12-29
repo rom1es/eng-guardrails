@@ -42,7 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="agent_check.py",
         description=(
             "Token-first staged check runner "
-            "(static|impact|full|all|fuzz|budget|gate|e2e-shards|preflight|phase0|fmt-check|fmt-fix|run|search|stage-diff|fixer-guard|close-story|sync-ide)."
+            "(static|impact|full|all|fuzz|budget|gate|e2e-shards|preflight|phase0|fmt-check|fmt-fix|run|search|stage-diff|fixer-guard|close-story|sync-ide|sync-skills)."
         ),
     )
     parser.add_argument(
@@ -254,6 +254,10 @@ def _dispatch_subcommand(argv: list[str]) -> int | None:
         has_help = any(arg in {"-h", "--help"} for arg in rest)
         si_argv = rest if (has_root or has_help) else ["--root", str(_REPO_ROOT), *rest]
         return ide_sync_main(si_argv)
+    if argv[0] == "sync-skills":
+        from eng_guardrails.core.skills_sync import main as skills_sync_main
+
+        return skills_sync_main(argv[1:])
     return None
 
 

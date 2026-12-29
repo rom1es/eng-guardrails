@@ -15,6 +15,7 @@ Every flag, default, and subcommand below is extracted directly from `pyproject.
 | `eng-mutmut` | `eng_guardrails.stacks.python.mutmut_gate:main` | Fail-closed ephemeral `mutmut` gate and sequential batch runner |
 | `eng-export-context` | `eng_guardrails.core.export_commit_context:main` | Deterministic Markdown export of a Git commit's diff and full touched files |
 | `eng-sync` | `eng_guardrails.core.ide_sync:main` | Local IDE skills and BMAD v7.3.0 override materializer |
+| `eng-skills` | `eng_guardrails.core.skills_sync:main` | Sync bundled agent skills into `.agents/skills/` (copy, symlink, or check) |
 
 ---
 
@@ -87,6 +88,7 @@ eng-check preflight --story _bmad-output/tickets/story-1.2-plan.md
 | `eng-check fmt-check` | `<files...>`, `[--root <dir>]`, `[--max-lines 400]`, `[--no-format]`, `[--json]` — Runs `ruff format` (unless `--no-format`), `ruff check`, `mypy --strict`, and production line-count check (`tests/**` warn-only, `docs/` and `infra/migrations/` exempt). |
 | `eng-check fmt-fix` | `<files...>`, `[--root <dir>]`, `[--max-lines 400]`, `[--json]` — Runs `ruff check --fix`, `ruff format`, and line-count check. |
 | `eng-check sync-ide` | Forwards to `eng-sync` with `--root <repo_root>` if omitted. |
+| `eng-check sync-skills` | `[<target>] [--target/--root <dir>] [--copy \| --symlink \| --check] [--skills <name1,name2>]` — Forwards to `eng-skills`. |
 
 ---
 

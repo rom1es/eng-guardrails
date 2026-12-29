@@ -25,6 +25,7 @@ eng-tlr = "eng_guardrails.cli:eng_tlr"
 eng-mutmut = "eng_guardrails.cli:eng_mutmut"
 eng-export-context = "eng_guardrails.cli:eng_export_context"
 eng-sync = "eng_guardrails.cli:eng_sync"
+eng-skills = "eng_guardrails.cli:eng_skills"
 
 [tool.setuptools]
 include-package-data = true
