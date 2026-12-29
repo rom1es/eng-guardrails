@@ -293,7 +293,7 @@ def test_bmod_eng_guardrails_customize_toml_and_cli_contract(tmp_path: Path) -> 
     assert "workflow" in parsed
 
     readme = (MOD_DIR / "README.md").read_text(encoding="utf-8")
-    assert "Portable BMAD v7.2 adapter" in readme
+    assert "Portable BMAD v7.3.0 adapter" in readme
 
     spec = importlib.util.spec_from_file_location("eng_guardrails_cli_adapter", CLI_SCRIPT)
     assert spec is not None and spec.loader is not None

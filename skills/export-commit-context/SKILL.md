@@ -18,13 +18,19 @@ Never manually reconstruct a commit's diff or file contents with `git show`, `gi
 Run from the target repository root:
 
 ```bash
+eng-export-context [commit] [--out-dir <dir>] [--exclude <glob>]... [--dry-run]
+```
+
+Or via module invocation:
+
+```bash
 python -m eng_guardrails.core.export_commit_context [commit] [--out-dir <dir>] [--exclude <glob>]... [--dry-run]
 ```
 
 Or via `uvx`:
 
 ```bash
-uvx --from git+https://github.com/rom1es/eng-guardrails@v0.1.1 python -m eng_guardrails.core.export_commit_context [commit] --dry-run
+uvx --from git+https://github.com/rom1es/eng-guardrails@v0.2.0 eng-export-context [commit] --dry-run
 ```
 
 ### Arguments
